@@ -1,9 +1,9 @@
-import {uid,initial,clone,norm,terms,match,live,item,same,finish,update,split,revision,zones,apply,plan,pack,validate} from './core.js'
+import {uid,initial,clone,norm,terms,match,live,item,same,finish,update,split,revision,zones,apply,plan,inspectList,pack,validate} from './core.js'
 import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.1.2'
+const VERSION='0.2.0'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -64,15 +64,19 @@ function listGroups(){
    (hide?'':rows.map(itemRow).join(''))+'</section>'
  }).join('')+(s.list.some(i=>i.status==='done')?btn('sort','取得済みをグループの下へ','MoveDown','muted wide'):'')
 }
+function listContent(){
+ const l=s.list.length
+ return (warnBackup()?btn('export:backup','バックアップをおすすめします','Database','note wide'):'')+
+ (l?listGroups():'<div class="welcome"><img src="./basket.svg" alt=""><h2>何を買いますか？</h2><p>下の入力欄から、買いたいものを<br>ひとつずつ追加しましょう。</p></div>')+
+ (!s.shop?'<button class="import" data-act="import:store"><span class="tile">'+icon('Map')+'</span>'+details('店舗データを読み込む','売り場マップを使えるようにします')+icon('ChevronRight',17)+'</button>':'')
+}
 function listPage(){
  const l=s.list.length
  return '<div class="page">'+
  '<div class="topline"><span class="brand">'+icon('ShoppingBasket',24)+'MyMarket</span><div>'+square('history','購入履歴','History')+square('listmenu','リストを共有・受信','Share')+'</div></div>'+
- '<div class="heading"><h1>買い物リスト</h1>'+(l?'<b class="total">'+l+'品</b>':'')+'</div>'+
- '<div class="scroll" id="mainScroll">'+(warnBackup()?btn('export:backup','バックアップをおすすめします','Database','note wide'):'')+
- (l?listGroups():'<div class="welcome"><img src="./basket.svg" alt=""><h2>何を買いますか？</h2><p>下の入力欄から、買いたいものを<br>ひとつずつ追加しましょう。</p></div>')+
- (!s.shop?'<button class="import" data-act="import:store"><span class="tile">'+icon('Map')+'</span>'+details('店舗データを読み込む','売り場マップを使えるようにします')+icon('ChevronRight',17)+'</button>':'')+
- '</div><div class="compose">'+pills()+'<form id="newitem" class="add">'+icon('Plus')+'<input id="draft" maxlength="160" enterkeyhint="done" aria-label="商品名" placeholder="商品名を入力" value="'+esc(s.draft)+'" autocomplete="off"><button aria-label="追加">'+icon('ArrowUp')+'</button></form><div id="suggest"></div>'+
+ '<div class="heading"><h1>買い物リスト</h1><b class="total" aria-live="polite">'+(l?l+'品':'')+'</b><button type="button" id="endEntry">完了</button></div>'+
+ '<div class="scroll" id="mainScroll">'+listContent()+'</div><div class="compose">'+pills()+
+ '<div id="suggest"></div><form id="newitem" class="add">'+icon('Plus')+'<input id="draft" maxlength="160" enterkeyhint="enter" aria-label="商品名" placeholder="商品名を入力" value="'+esc(s.draft)+'" autocomplete="off"><button type="button" aria-label="入力どおりに場所未登録で追加">'+icon('ArrowUp')+'</button></form>'+
  btn('start',session().active?'買い物に戻る':'買い物を開始','ShoppingBasket','primary wide',!l&&!session().active?'disabled':'')+'</div></div>'
 }
 function add(i){
@@ -80,14 +84,21 @@ function add(i){
  if(found){toast('「'+found.name+'」は追加済みです');return false}
  s.list.push(i);return true
 }
-function addName(name,pid,refocus=false){
+function showAdded(i){
+ const list=$('#mainScroll')
+ const row=list?.querySelector('[data-act="locate:'+i.id+'"]')?.parentElement
+ if(!row)return
+ const bounds=list.getBoundingClientRect(),r=row.getBoundingClientRect()
+ if(r.bottom>bounds.bottom)list.scrollTop+=r.bottom-bounds.bottom
+ else if(r.top<bounds.top)list.scrollTop+=r.top-bounds.top
+}
+function addName(name,pid){
  name=name.trim();if(!name)return toast('商品名を入力してください')
- const p=product(pid)||match(s.products,name)
- if(!add(item(name,p)))return
+ const i=item(name,product(pid)||match(s.products,name))
+ if(!add(i))return
  s.draft='';refresh(1)
- if(tab==='list'&&$('#mainScroll'))$('#mainScroll').querySelectorAll('.itemname').forEach(el=>{if(el.querySelector('span').textContent===(p?.name||name))el.scrollIntoView({block:'nearest'})})
- if(refocus&&$('#draft'))$('#draft').focus()
- if(!refocus)toast((p?.name||name)+'を追加しました')
+ if(tab==='list')showAdded(i)
+ toast(i.name+'を追加しました')
 }
 function resultRows(rows,mode){
  return rows.map(p=>{
@@ -118,15 +129,61 @@ function quick(mode){
  $('#query').oninput=show;show()
 }
 function bindList(){
- const d=$('#draft')
+ const d=$('#draft'),suggestions=$('#suggest'),form=$('#newitem'),done=$('#endEntry')
+ let composing=false
  const suggest=()=>{
-  const matched=d.value.trim()?search(d.value).slice(0,5):[]
-  $('#suggest').innerHTML=resultRows(matched,'quick')
+  const rows=d.value.trim()?search(d.value).slice(0,5):[]
+  suggestions.innerHTML=resultRows(rows,'quick')
+  suggestions.scrollTop=0
+ }
+ // Keep the focused input mounted. Replacing it closes the iPhone keyboard.
+ function enter(p){
+  const name=d.value.trim()
+  if(!name)return toast('商品名を入力してください')
+  const i=item(name,p)
+  if(!add(i))return
+  composing=false
+  s.draft=d.value=''
+  suggestions.replaceChildren()
+  $('#mainScroll').innerHTML=listContent()
+  $('.heading .total').textContent=s.list.length+'品'
+  $('.compose .primary').disabled=false
+  persist(1)
+  d.focus({preventScroll:true})
+  showAdded(i)
  }
  d.oninput=()=>{s.draft=d.value;suggest();persist()}
- d.onfocus=suggest
- d.onblur=()=>setTimeout(()=>{if($('#suggest')&&document.activeElement!==d)$('#suggest').innerHTML=''},220)
- $('#newitem').onsubmit=e=>{e.preventDefault();addName(d.value,'',true)}
+ d.onfocus=()=>{root.classList.add('entering');fitKeyboard();suggest()}
+ d.onblur=()=>{
+  composing=false
+  root.classList.remove('entering')
+  suggestions.replaceChildren()
+ }
+ d.addEventListener('compositionstart',()=>{composing=true})
+ d.addEventListener('compositionend',()=>{composing=false})
+ d.onkeydown=e=>{
+  if(e.isComposing||composing||e.keyCode===229)return
+  if(e.key==='Escape')d.blur()
+ }
+ form.onsubmit=e=>{
+  e.preventDefault()
+  if(composing)return
+  const rows=d.value.trim()?search(d.value):[]
+  enter(rows.length===1?rows[0]:match(rows,d.value))
+ }
+ // Cancel the focus transfer, not the tap or the scroll gesture.
+ for(const el of [suggestions,form.querySelector('button'),done]){
+  el.onpointerdown=e=>{if(e.target.closest('button'))e.preventDefault()}
+  el.onmousedown=e=>e.preventDefault()
+ }
+ suggestions.onclick=e=>{
+  const button=e.target.closest('[data-act^="put:"]')
+  if(!button)return
+  e.stopPropagation()
+  enter(product(button.dataset.act.slice(4)))
+ }
+ form.querySelector('button').onclick=()=>enter(null)
+ done.onclick=()=>d.blur()
 }
 function amountFields(i){
  return '<div class="fields">'+input('数量','qty',i.qty,'inputmode="decimal"')+input('単位','unit',i.unit,'list="units"')+'</div><datalist id="units">'+['個','本','袋','パック','箱','枚','玉','g','kg','mL','L'].map(t=>'<option>'+t+'</option>').join('')+'</datalist>'+input('メモ','memo',i.memo,'placeholder="例　薄切り"')
@@ -534,53 +591,110 @@ file.onchange=async()=>{
 function describe(r,index){
  if(!r)return 'なし'
  if(r.deleted)return '削除'
- if(r.faces)return r.f+'F 棚'+r.no+'　'+r.faces.map(f=>f.parts.map(p=>p.tags||'未設定').join(' / ')).join('・')+'（'+r.x+', '+r.y+'）'
- if(r.items)return r.name+'　'+r.items.map(i=>i.name+amount(i)).join('・')
+ if(r.faces){
+  const faces=r.faces.map(f=>f.name+' '+f.parts.map(p=>
+   (p.tags||'未設定')+(p.aliases?'（'+p.aliases+'）':'')+(p.end<1?' '+Number((p.end*100).toFixed(2))+'%まで':'')
+  ).join(' / ')).join('　')
+  return r.f+'F 棚'+r.no+'　'+faces+'　位置（'+r.x+', '+r.y+'） 幅'+r.w+' 長さ'+r.h+' 角度'+r.angle+'°'
+ }
+ if(r.items)return r.name+'　'+r.items.map(i=>i.name+amount(i)+(i.memo?'（'+i.memo+'）':'')).join('・')
  return [r.name,r.ruby,r.aka,r.unit,index.get(r.loc)?.where||'場所未登録'].filter(Boolean).join('　')
+}
+const importTypes={shelves:'棚',products:'商品',sets:'セット'}
+function familySummary(d,review,t){
+ const totals=Object.keys(importTypes).filter(key=>key in d).map(key=>{
+  const rows=review.changes.filter(e=>e.key===key)
+  const added=rows.filter(e=>!e.src&&!e.remote.deleted).length
+  return '<tr><th scope="row">'+importTypes[key]+'</th><td>'+added+'</td><td>'+(rows.length-added)+'</td><td>'+review.decisions.filter(e=>e.key===key).length+'</td></tr>'
+ }).join('')
+ const details=review.changes.map(({key,src,remote:r})=>{
+  const title=key==='shelves'?r.f+'F 棚'+r.no:r.name
+  const change=r.deleted?'削除記録':src?'更新':'追加'
+  return '<li>'+change+'　'+esc(title)+'</li>'
+ }).join('')
+ return '<table class="receipt"><thead><tr><th>内容</th><th>追加</th><th>更新</th><th>要確認</th></tr></thead><tbody>'+totals+'</tbody></table>'+
+ (details?'<details><summary>反映する内容を見る（'+review.changes.length+'件）</summary><ul>'+details+'</ul></details>':'')+
+ (!details&&!review.decisions.length?info('登録データに変更はありません。'):'')+
+ (t==='family'?info('購入履歴と個人設定はこの端末のものを維持します。'):'')+
+ (s.shop&&d.shop&&review.changes.concat(review.decisions).some(e=>e.key==='shelves')?info('店舗図は維持します。区画がなくなる商品は旧位置を記録し、場所未登録に戻します。'):'')
+}
+function listDescription(i){
+ return [amount(i)||i.unit,i.memo,({done:'取得済み',skip:'見送り',todo:'未取得'})[i.status]].filter(Boolean).join('　')
+}
+function listComparison(next,items,mode){
+ if(mode==='none')return info('受信リストを追加・置換しません。')
+ const rows=inspectList(next,items)
+ const added=rows.filter(e=>e.kind==='add').length
+ const choices=rows.filter(e=>e.kind==='choose')
+ if(mode==='replace'){
+  return '<p class="notice">現在のリスト '+next.list.length+'品と買い物の進捗・入力中の文字を消し、受信した'+items.length+'品を未取得で登録します。</p>'+
+   info('置換される品目　'+(next.list.map(i=>i.name+' '+amount(i)).join('、')||'なし'))
+ }
+ return info('追加 '+added+'品　同じ内容 '+(rows.length-added-choices.length)+'品　要確認 '+choices.length+'品')+
+ (choices.length?info('残す内容を品目ごとに選んでください。数量は合計しません。'):'')+
+ choices.map(({row,own})=>'<fieldset><legend>'+esc(row.name)+'</legend>'+
+ [own,row].map((r,j)=>'<label><input type="radio" required name="l'+row.id+'" value="'+(j?'remote':'local')+'">'+(j?'受信　':'自分　')+esc(listDescription(r))+'</label>').join('')+'</fieldset>').join('')
 }
 function reviewFile(doc){
  const d=doc.data,t=doc.type,review=plan(s,doc),remoteZ=d.shelves?zones(d):new Map()
- const includesList=!!review.list
  let html=info([doc.device,doc.date?date(doc.date):'',d.shop?.name].filter(Boolean).join('　'))
  if(doc.senderID&&doc.senderID===deviceID)html+=info('この端末から書き出したファイルです。')
  if(t==='backup')html+=info('現在の店舗・商品・リスト・履歴・設定をすべて置き換えます。復元ポイントはこの端末のものを保持します。')+info('商品 '+live(d.products).length+'品　リスト '+d.list.length+'品　履歴 '+d.history.length+'回')
  if(t==='store'||t==='family'){
- html+=info('棚 '+d.shelves.length+'台　自動反映 '+review.changes.length+'件　要確認 '+review.decisions.length+'件')
- if(s.shop&&d.shop)html+=info('既存の店舗図を維持し、棚の変更を比較します。移動先を特定できない商品は旧位置を記録して「場所未登録」に戻します。')
- html+=review.decisions.map(({remote,src,collision},k)=>'<fieldset><legend>'+esc(remote.name||remote.f+'F 棚'+remote.no)+'</legend><label><input type="radio" name="r'+k+'" required value="local">自分　'+esc(describe(src||collision,z))+'</label><label><input type="radio" name="r'+k+'" value="remote">受信　'+esc(describe(remote,remoteZ))+'</label>'+
- (collision&&norm(collision.name)!==norm(remote.name)?'<label><input type="radio" name="r'+k+'" value="both">別々に保持</label>':'')+'</fieldset>').join('')
+  html+=familySummary(d,review,t)
+  html+=review.decisions.map(({key,remote,src,collision},k)=>'<fieldset class="recordChoice"><legend>'+importTypes[key]+'　'+esc(remote.name||remote.f+'F 棚'+remote.no)+'</legend>'+
+   info(collision?'名前や別名が一致します。同じ項目なら残す方を選んでください。':remote.deleted?'相手の端末で削除されています。':'内容が異なります。残す方を選んでください。')+
+   '<label><input type="radio" name="r'+k+'" required value="local">自分　'+esc(describe(src||collision,z))+'</label><label><input type="radio" name="r'+k+'" value="remote">受信　'+esc(describe(remote,remoteZ))+'</label>'+
+   (collision&&norm(collision.name)!==norm(remote.name)?'<label><input type="radio" name="r'+k+'" value="both">別々に保持</label>':'')+'</fieldset>').join('')
  }
- if(includesList){
- const deps=[]
- for(const i of d.list){
- const p=product(i.pid)||match(s.products,i.name)
- const own=s.list.find(o=>same(o,{...i,pid:p?.id||i.pid}))
- if(own&&['qty','unit','memo','status'].some(k=>own[k]!== (k==='status'?'todo':i[k])))deps.push([i,own])
+ if(review.list){
+  html+=group('受信リスト '+d.list.length+'品',info(d.list.map(i=>i.name+' '+amount(i)+(i.memo?'（'+i.memo+'）':'')).join('、'))+
+   '<label class="field">現在のリスト '+s.list.length+'品への反映<select name="mode">'+(t==='family'?'<option value="none">リストは変更しない</option>':'')+'<option value="add">自分のリストと統合</option><option value="replace">現在のリストをすべて置換</option></select></label>'+
+   '<div id="difference" aria-live="polite"></div>')
  }
- html+=group('受信リスト '+d.list.length+'品',info(d.list.map(i=>i.name+' '+amount(i)).join('、'))+
- '<label class="field">現在のリスト '+s.list.length+'品への反映<select name="mode">'+(t==='family'?'<option value="none">リストは変更しない</option>':'')+'<option value="add">自分のリストと統合</option><option value="replace">現在のリストをすべて置換</option></select></label>'+
- info('新しく受け取る項目は未取得になります。置換すると現在のリストと買い物の進捗は消えます。')+'<div id="replaced" hidden>'+info('置換される品目　'+(s.list.map(i=>i.name+' '+amount(i)).join('、')||'なし'))+'</div>'+
- '<div id="difference">'+deps.map(([i,o])=>'<fieldset><legend>'+esc(i.name)+'</legend>'+[o,i].map((r,j)=>'<label><input type="radio" name="l'+i.id+'" value="'+(j?'remote':'local')+'">'+(j?'受信　':'自分　')+esc([amount(r)||r.unit,r.memo,j?'未取得':({done:'取得済み',skip:'見送り',todo:'未取得'})[r.status]].join(' '))+'</label>').join('')+'</fieldset>').join('')+'</div>')
- }
- modal(kinds[t]+'の確認',html+submit(t==='backup'?'全体を復元する':'確認して取り込む')+btn('close','キャンセル',null,'wide'),async f=>{
+ const baseLabel=t==='backup'?'全体を復元する':'確認して取り込む'
+ const decisions=f=>review.decisions.map((_,i)=>f['r'+i])
+ modal(kinds[t]+'の確認',html+submit(baseLabel)+btn('close','キャンセル',null,'wide'),async f=>{
+  if(importing)return
   try{
-   const next=apply(s,doc,review,review.decisions.map((_,i)=>f['r'+i]),f.mode||'none',Object.fromEntries((review.list||[]).map(i=>[i.id,f['l'+i.id]])))
+   const next=apply(s,doc,review,decisions(f),f.mode||'none',Object.fromEntries((review.list||[]).map(i=>[i.id,f['l'+i.id]])))
+   if(t!=='backup'&&JSON.stringify(next)===JSON.stringify(s)){
+    close();toast('変更はありません。現在の内容を維持しました');return
+   }
    if(t==='family')next.merged=Date.now()
-   next.dirty++;next.prefs.rotation='fixed'
+   next.dirty++
+   if(t==='backup')next.prefs.rotation='fixed'
    sheet.querySelector('button[type=submit]').disabled=true
    clearTimeout(later);importing=true
    try{await save(next,s,kinds[t]+'の読込前')}finally{importing=false}
-   stopRotation();s=next;tab=session().active?'shopping':t==='store'?'map':t==='list'?'list':'settings';editor=false;picker=null;close();render();toast('取り込みました')
-  }catch(e){toast('取り込めませんでした。内容を確認してください')}
+   if(t==='backup')stopRotation()
+   s=next;tab=session().active?'shopping':t==='store'?'map':t==='list'?'list':'settings';editor=false;picker=null;close();render();toast('取り込みました')
+  }catch(e){if(sheet.open)toast(e.message||'取り込めませんでした。内容を確認してください')}
  })
- if(includesList){
- const sel=sheet.querySelector('[name=mode]')
- sel.onchange=()=>{$('#replaced').hidden=sel.value!=='replace';$('#difference').hidden=sel.value!=='add';$('#difference').querySelectorAll('input').forEach(el=>el.required=sel.value==='add')}
- sel.onchange()
+ if(review.list){
+  const form=sheet.querySelector('form'),sel=form.elements.namedItem('mode'),button=form.querySelector('[type=submit]')
+  const preview=()=>{
+   const answers=decisions(Object.fromEntries(new FormData(form)))
+   button.textContent=sel.value==='replace'?'確認してリストを置換':baseLabel
+   button.disabled=false
+   try{
+    if(answers.some(x=>!x)){
+     $('#difference').innerHTML=info('上の要確認項目を選ぶと、リストの比較が表示されます。')
+     return
+    }
+    // Compare against the selected catalog, even when a family file includes a list.
+    const next=t==='family'?apply(s,doc,review,answers):s
+    $('#difference').innerHTML=listComparison(next,review.list,sel.value)
+   }catch(e){button.disabled=true;$('#difference').innerHTML=info(e.message)}
+  }
+  sel.onchange=preview
+  form.querySelectorAll('.recordChoice input').forEach(el=>el.onchange=preview)
+  preview()
  }
 }
 
 function render(){
+ root.classList.remove('entering')
  const scroll=$('#mainScroll')?.scrollTop||0
  z=zones(s)
  map?.destroy();map=null
@@ -733,11 +847,11 @@ async function applyUpdate(){
 function fitKeyboard(){
  const v=window.visualViewport
  if(!v)return
- const gap=innerHeight-v.height
+ const gap=Math.max(innerHeight,document.documentElement.clientHeight)-v.height
  const active=gap>110&&Math.abs(v.scale-1)<.01
  const root=document.documentElement
  root.classList.toggle('keyboard',active)
- if(!active)return
+ if(Math.abs(v.scale-1)>=.01)return
  root.style.setProperty('--visible',v.height+'px')
  root.style.setProperty('--offset',v.offsetTop+'px')
  root.style.setProperty('--keyboard',Math.max(0,gap-v.offsetTop)+'px')
@@ -759,6 +873,7 @@ async function checkUpdate(manual=true,force=false){
  finally{checking=false}
 }
 async function init(){
+ window.addEventListener('resize',fitKeyboard)
  window.visualViewport?.addEventListener('resize',fitKeyboard)
  window.visualViewport?.addEventListener('scroll',fitKeyboard)
  s=await load()

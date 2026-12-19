@@ -43,6 +43,23 @@ const name=x=>str(x)&&!!x.trim()
 const num=x=>Number.isFinite(x)&&Math.abs(x)<1e6
 const array=(a,f)=>Array.isArray(a)&&a.length<=50000&&a.every(f)
 const need=(v,msg='ファイルの形式やデータに問題があります')=>{if(!v)throw Error(msg)}
+// Two phones may assign different IDs to an item before first sharing it.
+function identities(row){return [row.id,...(row.linkedIds||[])]}
+function byIdentity(rows){
+ const index=new Map()
+ for(const row of rows){
+  need(row.linkedIds===undefined||array(row.linkedIds,id))
+  for(const key of identities(row)){
+   need(!index.has(key),'同じ登録IDに複数の項目が対応しています。ファイルを確認してください')
+   index.set(key,row)
+  }
+ }
+ return index
+}
+function link(row,other){
+ const linkedIds=[...new Set([...identities(row),...identities(other)])].filter(k=>k!==other.id).sort()
+ return linkedIds.length?{...row,id:other.id,linkedIds}:row
+}
 function records(a,f){
  const ids=new Set()
  need(array(a,x=>obj(x)&&id(x.id)&&!ids.has(x.id)&&ids.add(x.id)&&f(x)))
@@ -90,6 +107,7 @@ export function validate(file,expected){
  const z=zones(d)
  records(d.products,x=>validRev(x)&&name(x.name)&&(!('lost' in x)||str(x.lost))&&[x.ruby,x.aka,x.unit].every(str)&&idOrBlank(x.loc)&&(!x.loc||x.deleted||z.has(x.loc)))
  records(d.sets,x=>validRev(x)&&name(x.name)&&items(x.items))
+ byIdentity(d.products);byIdentity(d.sets)
  if('list' in d)items(d.list)
  if(type==='backup'){
  const {prefs:p,session:b}=d
@@ -105,24 +123,34 @@ export function validate(file,expected){
 
 // Build a dry-run. No local records are touched until the user accepts.
 function content(row){
- const {rev,prev,...body}=row
+ const {rev,prev,linkedIds,...body}=row
  return JSON.stringify(body)
 }
 export function plan(local,file){
  const incoming=file.data,type=file.type
- const result={changes:[],decisions:[],conflicts:[],list:type==='list'||type==='family'?incoming.list:undefined}
+ const result={changes:[],decisions:[],list:type==='list'||type==='family'?incoming.list:undefined}
  if(type==='backup'||type==='list')return result
  if(local.shop&&incoming.shop&&local.shop.id!==incoming.shop.id)throw Error('別の店舗のデータです。現在の店舗を維持しました')
  for(const key of type==='store'?['shelves']:['shelves','products','sets']){
   const rows=local[key]
-  for(const remote of incoming[key]){
-   const src=rows.find(x=>x.id===remote.id)
+  const index=key==='shelves'?new Map(rows.map(r=>[r.id,r])):byIdentity(rows)
+  const claimed=new Set()
+  for(const raw of incoming[key]){
+   const matches=key==='shelves'?[index.get(raw.id)]:identities(raw).map(k=>index.get(k)).filter(Boolean)
+   need(new Set(matches).size<=1,'同じ商品やセットの統合先が複数あります。両端末の登録を確認してください')
+   const src=matches[0]
+   const remote=src&&key!=='shelves'?link(raw,src):raw
+   if(src){
+    need(!claimed.has(src.id),'複数の項目が同じ登録先に対応しています。統合を中止しました')
+    claimed.add(src.id)
+   }
    if(src&&(src.rev===remote.rev||src.prev.includes(remote.rev)))continue
-   const collision=!src&&!remote.deleted&&live(rows).find(x=>key==='products'?terms(x).some(t=>terms(remote).includes(t)):key==='sets'&&norm(x.name)===norm(remote.name))
+   const collision=!src&&!remote.deleted&&key!=='shelves'&&live(rows).find(x=>
+    key==='products'?terms(x).some(t=>terms(remote).includes(t)):norm(x.name)===norm(remote.name))
    if(collision&&collision.prev.includes(remote.rev))continue
    const entry={key,remote,src,collision}
    if(src&&content(src)===content(remote)){
-    if(!remote.prev.includes(src.rev))entry.remote=revision(src,remote)
+    if(!remote.prev.includes(src.rev))entry.remote=revision(remote,src)
     result.changes.push(entry)
     continue
    }
@@ -132,44 +160,78 @@ export function plan(local,file){
  }
  return result
 }
+// Use the exact same product resolution and quantity comparison in the preview and save.
+export function inspectList(s,items){
+ const current=byIdentity(live(s.products))
+ const seen=new Set(),names=new Set()
+ return items.map(i=>{
+  const p=current.get(i.pid)||match(s.products,i.name)
+  const row={...i,pid:p?.id||'',name:p?.name||i.name,status:'todo'}
+  need(!(row.pid&&seen.has(row.pid))&&!names.has(norm(row.name)),
+   '受信リストの複数の品目が「'+row.name+'」に一致します。別名や送る品目を確認してください')
+  seen.add(row.pid);names.add(norm(row.name))
+  const own=s.list.find(o=>same(o,row))
+  const kind=!own?'add':['qty','unit','memo','status'].every(k=>own[k]===row[k])?'same':'choose'
+  return {row,own,kind}
+ })
+}
+export function mergeList(next,items,mode,answers={}){
+ need(mode==='add'||mode==='replace')
+ const comparison=inspectList(next,items)
+ if(mode==='replace'){next.list=[];next.session=initial().session;next.draft=''}
+ for(const {row,own,kind} of comparison){
+  if(mode==='replace'||kind==='add')next.list.push({...row,id:uid()})
+  else if(kind==='choose'){
+   const choice=answers[row.id]
+   need(choice==='local'||choice==='remote','数量・単位・メモや状態が違う品目を選んでください')
+   if(choice==='remote')Object.assign(own,{...row,id:own.id})
+  }
+ }
+ validate(pack('backup',next),'backup')
+ return next
+}
 export function apply(local,file,review,answers=[],mode='none',listAnswers={}){
  if(file.type==='backup')return clone(file.data)
- let s=clone(local)
- const remap=new Map()
+ const s=clone(local)
+ const resolved=new Set()
  if(file.type!=='list'&&file.data.shop&&!s.shop){s.shop=clone(file.data.shop);s.session.views={}}
  for(const e of [...review.changes,...review.decisions]){
   const {key,remote:r,src,collision}=e
-  const decision=answers[review.decisions.indexOf(e)]
-  if(review.decisions.includes(e))need(['local','remote'].includes(decision)||(collision&&decision==='both'))
-  if(collision&&decision!=='both'){ 
-   remap.set(r.id,collision.id)
-   const chosen=s[key].find(x=>x.id===collision.id)
-   Object.assign(chosen,decision==='remote'?revision({...r,id:collision.id},chosen):revision(chosen,r))
+  const pos=review.decisions.indexOf(e)
+  const decision=pos<0?null:answers[pos]
+  if(pos>=0)need(['local','remote'].includes(decision)||(collision&&decision==='both'))
+  const target=src||(decision!=='both'&&collision)
+  if(target){
+   need(!resolved.has(target),'複数の変更が同じ登録先に対応しています。別名や「別々に保持」の選択を確認してください')
+   resolved.add(target)
+  }
+  if(collision&&decision!=='both'){
+   const idx=s[key].findIndex(x=>x.id===collision.id)
+   const chosen=s[key][idx]
+   const merged=decision==='remote'?revision(r,chosen):revision(chosen,r)
+   s[key][idx]={...merged,id:chosen.id,linkedIds:link(r,chosen).linkedIds}
    continue
   }
   const row=decision&&src?revision(decision==='remote'?r:src,decision==='remote'?src:r):clone(r)
-  if(src)Object.assign(s[key].find(x=>x.id===src.id),row)
+  if(src)s[key][s[key].findIndex(x=>x.id===src.id)]=key==='shelves'?row:link(row,r)
   else s[key].push(row)
  }
- const z=zones(s)
- for(const p of live(s.products))if(p.loc&&!z.has(p.loc)){
-  const old=zones(local).get(p.loc)||zones(file.data).get(p.loc)
-  Object.assign(p,revision({...p,loc:'',lost:old?.where||p.loc}))
+ if(file.type!=='list'){
+  const z=zones(s),oldZones=zones(local),remoteZones=zones(file.data)
+  for(const p of live(s.products))if(p.loc&&!z.has(p.loc)){
+   const old=oldZones.get(p.loc)||remoteZones.get(p.loc)
+   Object.assign(p,revision({...p,loc:'',lost:old?.where||p.loc}))
+  }
+  const current=byIdentity(live(s.products))
+  const received=new Set(review.changes.filter(e=>e.key==='products'&&!e.src&&!e.remote.deleted).map(e=>e.remote.id))
+  const additions=new Map(live(s.products).filter(p=>received.has(p.id)).map(p=>[norm(p.name),p]))
+  for(const i of [...s.list,...s.sets.flatMap(set=>set.items)]){
+   const p=i.pid?current.get(i.pid):additions.get(norm(i.name))
+   if(p){i.pid=p.id;i.name=p.name}
+   else if(i.pid)i.pid=''
+  }
  }
- const current=new Map(live(s.products).map(p=>[p.id,p]))
- for(const i of [...s.list,...s.sets.flatMap(set=>set.items)]){
-  const p=current.get(remap.get(i.pid)||i.pid)
-  if(p){i.pid=p.id;i.name=p.name}
-  else if(i.pid)i.pid=''
- }
- if(mode==='replace'){s.list=[];s.session=initial().session;s.draft=''}
- if(mode!=='none')for(const a of review.list){
-  const p=live(s.products).find(x=>x.id===(remap.get(a.pid)||a.pid))||match(s.products,a.name)
-  const row={...a,id:uid(),pid:p?.id||'',name:p?.name||a.name,status:'todo'}
-  const found=s.list.find(i=>same(i,row))
-  if(!found)s.list.push(row)
-  else if(listAnswers[a.id]==='remote')Object.assign(found,{...row,id:found.id})
- }
+ if(mode!=='none')return mergeList(s,review.list,mode,listAnswers)
  validate(pack('backup',s),'backup')
  return s
 }

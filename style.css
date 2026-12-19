@@ -75,7 +75,6 @@ small{display:block;line-height:1.45}
 .add input,.search input{border:0;background:none;box-shadow:none;flex:1;color:#183133;padding:7px 0}
 .add button{width:33px;height:33px;min-height:0;border-radius:50%;color:white;background:var(--teal)}
 .add button svg{stroke-width:2.5}
-#suggest:not(:empty){position:absolute;bottom:calc(100% - 40px);max-height:30dvh;overflow:auto;left:16px;right:16px;padding:0 12px;background:white;box-shadow:0 4px 30px #163a3624;border:1px solid var(--line);border-radius:12px;z-index:2}
 nav{border-top:1px solid #dfe9e6;flex:none;background:#fcfefd}
 .navbtn{flex:1;flex-direction:column;color:#647776;font-size:11px;gap:4px;min-height:61px;padding:8px 2px 6px;letter-spacing:.02em}
 .navbtn svg{height:23px;width:23px}
@@ -183,8 +182,37 @@ progress::-webkit-progress-value{background:var(--teal)}
 .keyboard main{height:var(--visible);top:var(--offset);padding-bottom:0}
 .keyboard dialog{max-height:calc(var(--visible) - 16px);bottom:var(--keyboard);margin:auto auto 0}
 .keyboard dialog .body{padding-bottom:12px}
-.keyboard main:has(#draft:focus) nav,.keyboard .compose:focus-within>.primary{display:none}
-.keyboard #suggest{max-height:calc(var(--visible) * .48)}
+/* A standalone iPhone can resize innerHeight along with visualViewport.
+   Switch on focus, even when their reported height difference is zero. */
+#endEntry,.total:empty{display:none}
+main.entering{position:fixed;inset:var(--offset,0px) 0 auto;height:var(--visible,100dvh);padding-bottom:0}
+.entering :is(nav,.topline,.shortcuts,.compose>.primary,.update,.import,.note){display:none}
+.entering .heading{margin:2px 18px 0;gap:10px;flex:none}
+.entering h1{font-size:18px;letter-spacing:-.02em}
+.entering #endEntry{display:inline-flex;margin-left:auto;padding:0 3px;min-width:44px}
+.entering .welcome{min-height:100%;padding:0}
+.entering .welcome img,.entering .welcome p{display:none}
+.entering .welcome h2{font-size:16px;color:var(--muted);font-weight:450}
+.entering .scroll{padding-bottom:4px}
+.entering .sectionhead{min-height:32px;font-size:14px;padding:5px 0}
+.entering .item{min-height:45px}
+.entering .compose{padding:7px 14px 8px}
+.entering .add{margin:0}
+#suggest:not(:empty){max-height:clamp(53px,calc((var(--visible,100dvh) - var(--top) - 150px) * .48),160px);overflow:auto;overscroll-behavior:contain;margin:-6px 2px 6px;padding:0 4px}
+#suggest .option{padding:3px 0}
+#suggest .option:last-child{border:0}
+#suggest .option small{font-size:13px;margin:0}
+#suggest .option button{min-height:46px}
+.entering .add button{width:40px;height:40px}
+main.entering~#toast{top:calc(var(--offset,0px) + var(--top) + 5px)}
 .keyboard #toast{top:calc(var(--offset) + 5px)}
 .detail text{font-size:12px;stroke:white;stroke-width:2px;paint-order:stroke}
 
+.receipt{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+.receipt th,.receipt td{padding:10px 5px;text-align:right;border-bottom:1px solid var(--line)}
+.receipt th:first-child{text-align:left}
+.receipt thead{color:var(--muted);font-size:13px}
+.receipt+details ul{margin:0 0 10px;padding-left:18px;overflow-wrap:anywhere;line-height:1.7}
+#difference .notice{position:static}
+fieldset label:has(input:checked){background:var(--pale);border-radius:8px}
+fieldset label{padding:8px}
