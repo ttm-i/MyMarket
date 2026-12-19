@@ -3,7 +3,15 @@
 body,h1,h2,h3,p,form{margin:0}
 body{overscroll-behavior:none}
 body,main{height:100vh;height:100dvh;overflow:hidden}
-main{display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:var(--safe);margin:auto;max-width:760px;background:white;position:relative}
+:root{--top:env(safe-area-inset-top,0px)}
+/* WebKit samples fixed elements at the top edge. Keep this empty, over
+   10px high and in the render tree, without painting or intercepting taps. */
+.ios-status-strip{
+ position:fixed;top:0;left:0;right:0;height:11px;z-index:2147483647;
+ pointer-events:none;background-color:#fff;
+ -webkit-background-clip:text;background-clip:text;
+}
+main{display:flex;flex-direction:column;padding-top:var(--top);padding-bottom:var(--safe);margin:auto;max-width:760px;background:white;position:relative}
 .page,.scroll,.grow,.panel,.mapregion{flex:1;min-height:0;min-width:0}
 .page,.panel,.center,.welcome{display:flex;flex-direction:column}
 .scroll{overflow:auto;overscroll-behavior:contain;padding:0 20px 16px;scrollbar-width:thin}
@@ -91,7 +99,7 @@ nav{border-top:1px solid #dfe9e6;flex:none;background:#fcfefd}
 .itemname small{margin-top:2px;font-size:13px}
 .mapPage .itemname{font-size:18px}
 .item .square:last-child{margin-right:-5px}
-dialog{width:min(100%,540px);max-width:100%;padding:0;border:0;border-radius:23px 23px 0 0;max-height:91dvh;overscroll-behavior:contain;margin:auto auto 0;background:white;color:inherit;overflow:auto}
+dialog{width:min(100%,540px);max-width:100%;padding:0;border:0;border-radius:23px 23px 0 0;max-height:min(91dvh,calc(100dvh - var(--top)));overscroll-behavior:contain;margin:auto auto 0;background:white;color:inherit;overflow:auto}
 dialog::backdrop{background:rgba(13,38,38,.32)}
 dialog header{padding-left:20px;position:sticky;top:0;z-index:3}
 dialog .body{padding:14px 20px calc(20px + var(--safe))}
@@ -99,7 +107,7 @@ dialog .primary,dialog .line{margin:10px 0}
 dialog .search{margin:2px 0 12px}
 .inline{gap:4px;justify-content:flex-end}
 .inline button{font-size:14px;padding:5px 9px}
-#toast{visibility:hidden;position:fixed;top:calc(6px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;padding:12px 17px;background:#193a36;color:white;font-size:14px;border-radius:13px;z-index:10;pointer-events:none;overflow-wrap:anywhere}
+#toast{visibility:hidden;position:fixed;top:calc(6px + var(--top));left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;padding:12px 17px;background:#193a36;color:white;font-size:14px;border-radius:13px;z-index:10;pointer-events:none;overflow-wrap:anywhere}
 #toast.visible{visibility:visible}
 #toast button{color:#aef5dc;pointer-events:auto;min-height:24px;padding:1px 5px 1px 16px}
 .option,.menu{gap:10px;padding:11px 0;min-height:54px;text-align:left;width:100%;border-bottom:1px solid var(--line);font-weight:450;line-height:1.55;color:#183130;overflow-wrap:anywhere}

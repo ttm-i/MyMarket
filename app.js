@@ -3,7 +3,17 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.1.1'
+const VERSION='0.1.2'
+
+// iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
+if (/\biPhone\b/i.test(navigator.userAgent) &&
+    (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches)) {
+ const strip=document.createElement('div')
+ strip.className='ios-status-strip'
+ strip.setAttribute('aria-hidden','true')
+ document.body.prepend(strip)
+}
+
 const root=$('#app'),file=$('#file'),tabs=[['list','リスト','ShoppingBasket'],['map','マップ','Map'],['products','商品','Boxes'],['settings','設定','Settings']]
 let s,z,tab='list',map,viewMode='genre',productQuery='',waiting,importType,compact=new Set(),expanded=new Set()
 let selectedZone='',picker=null,editor=false,setDraft,exportRequest,lastRemoved,ime='',historyQuery='',mapHint=null
@@ -461,6 +471,16 @@ function genreList(){
  $('#query').oninput=show;show()
 }
 const kinds={family:'家族データ',store:'店舗データ',backup:'全体バックアップ',list:'買い物リスト'}
+const supportsTextFile=type=>type==='family'||type==='list'
+function fileOptions(alternate,type){
+ if(!alternate)return ''
+ const receive=type==='list'?'リストを受信':'家族データを統合'
+ return '<details class="shareHelp"><summary>LINEが共有先に出ないとき</summary>'+
+ info('「ファイルに保存」後、LINEのトークで「＋」→「ファイル」から選べます。選べない場合は、同じ内容のテキストファイル（.txt）も試せます。')+
+ (navigator.canShare?.({files:[alternate]})?row('sharetxt','取り込み用の .txt を共有','Share'):'')+
+ row('downloadtxt','取り込み用の .txt を保存','Download')+
+ info('受け取った人はファイルを保存して、MyMarketの「'+receive+'」で選んでください。'+(type==='list'?'トークに貼り付けた文章は取り込めません。':'店舗図と商品を含むため、送信先を確認してください。'))+'</details>'
+}
 function listMenu(){
  modal('買い物リストの共有',(s.list.length?row('sendlist','送る商品を選ぶ','Share'):info('送信する品目を追加してください。'))+row('import:list','リストを受信','FileUp'))
 }
@@ -476,27 +496,32 @@ function exportFile(type,data){
  if(type==='family'||type==='list')obj.senderID=deviceID
  const filename='MyMarket-'+type+'-'+new Date().toISOString().slice(0,10)+'.json'
  const file=new File([JSON.stringify(obj)],filename,{type:'application/json'})
+ const alternate=supportsTextFile(type)?new File([file],filename.replace(/\.json$/,'.txt'),{type:'text/plain'}):null
  const text=type==='list'?'【買い物リスト】'+data.list.length+'品\n'+data.list.map(i=>'・'+i.name+(amount(i)?' '+amount(i):'')+(i.memo?'（'+i.memo+'）':'')).join('\n'):''
- exportRequest={file,text,type}
+ exportRequest={file,alternate,text,type}
  modal(kinds[type]+'を書き出す',info(device()+'　'+Math.ceil(file.size/1024)+' KB')+
  (type!=='list'?info('店舗や個人の情報を含みます。共有先と保存先を確認してください。'):'')+
  btn('download','ファイルに保存','Download','wide primary')+
- (navigator.canShare?.({files:[file]})?row('sharefile','ファイルを共有','Share'):info('保存したJSONは「ファイル」から共有できます。'))+
- (text?(navigator.share?row('sharetext','テキストを共有','Share'):'')+row('copy','テキストをコピー','Copy')+'<pre>'+esc(text)+'</pre>':''))
+ (navigator.canShare?.({files:[file]})?row('sharefile','JSONファイルを共有','Share'):info('JSONを保存してから共有してください。'))+
+ (text?(navigator.share?row('sharetext','テキストを共有','Share'):'')+row('copy','テキストをコピー','Copy'):'')+
+ fileOptions(alternate,type)+(text?'<pre>'+esc(text)+'</pre>':''))
 }
 async function send(kind){
- const {file,text,type}=exportRequest
+ const {text,type}=exportRequest
+ const file=kind.endsWith('txt')?exportRequest.alternate:exportRequest.file
+ const download=kind==='download'||kind==='downloadtxt'
  try{
- if(kind==='download'){
+ if(download){
   const a=document.createElement('a');const url=URL.createObjectURL(file)
   a.href=url;a.download=file.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
  }else if(kind==='copy')await navigator.clipboard.writeText(text)
- else await navigator.share(kind==='sharefile'?{files:[file]}:{text})
+ else await navigator.share(kind==='sharetext'?{text}:{files:[file]})
  if(type==='backup'){s.dirty=0;s.exported=Date.now();refresh()}else close()
- toast(kind==='copy'?'コピーしました':kind==='download'?'書き出しました。保存先をご確認ください':'共有メニューに渡しました')
+ toast(kind==='copy'?'コピーしました':download?'書き出しました。保存先をご確認ください':'共有メニューに渡しました')
  }catch(e){if(e.name!=='AbortError')toast('共有できませんでした。ファイル保存をお試しください')}
 }
 function requestFile(type){
+ file.accept=supportsTextFile(type)?'.json,application/json,.txt,text/plain':'.json,application/json'
  importType=type;file.value='';file.click()
 }
 file.onchange=async()=>{
@@ -650,7 +675,7 @@ function act(action){
  const {shop,shelves,products,sets,list}=s
  exportFile('family',{shop,shelves,products,sets,...(f.list?{list}:{})})
  });break
- case 'copy':case 'download':case 'sharefile':case 'sharetext':send(k);break
+ case 'copy':case 'download':case 'sharefile':case 'sharetext':case 'sharetxt':case 'downloadtxt':send(k);break
  case 'points':modal('復元ポイント',points.length?points.map((pt,l)=>row('point:'+l,pt.label,'History',date(pt.date))).join(''):info('読み込み前の状態を最新3回分保存します。'));break
  case 'point':reviewFile(validate(pack('backup',points[id].state),'backup'));break
  case 'erasehistory':confirmAction('購入履歴をすべて削除','よく買う商品の集計も消えます。商品と買い物リストは残ります。','すべて削除',()=>{s.history=[];refresh(1)});break
