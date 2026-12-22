@@ -3,7 +3,7 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.2.0'
+const VERSION='0.2.1'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&

@@ -67,6 +67,13 @@ export async function enableRotation(mode,offset,callback){
   instance.callback(true)
  })
 }
+// Fit once for every possible heading. The unrotated bounds sweep a circle
+// around mid; quarter turns only swap the two sides. Leave room for pins.
+export function mapFit(width,height,w,h,mode){
+ const fixed=Math.min((width-40)/(w+38),(height-42)/(h+54))
+ const span=mode==='smooth'?Math.hypot(w,h):mode==='step'?Math.max(w,h):0
+ return Math.max(.02,span?Math.min(fixed,(Math.min(width,height)-28)/span):fixed)
+}
 export function renderMap(el,ctx){
  const {state,floor,groups,choose,onSave}=ctx
  const sess=state.session
@@ -83,8 +90,7 @@ export function renderMap(el,ctx){
   if(!el.isConnected||!el.clientWidth||!el.clientHeight)return
   if(!pointers.size)rot=ctx.edit?0:angle
   origin=[el.clientWidth/2,el.clientHeight/2]
-  const c=Math.abs(Math.cos(rad(rot))),sn=Math.abs(Math.sin(rad(rot)))
-  sc=Math.max(.02,Math.min((el.clientWidth-40)/(w*c+h*sn+38),(el.clientHeight-42)/(h*c+w*sn+54)))*view.zoom
+  sc=mapFit(el.clientWidth,el.clientHeight,w,h,ctx.edit?'fixed':instance?.mode)*view.zoom
   transform=at(origin)+' rotate('+rot+') scale('+sc+') translate('+(-view.center[0])+' '+(-view.center[1])+')'
   let out=polygon(floor.outline,'outer')+floor.walls.map(ps=>'<polyline class="wall" points="'+svgPoints(ps)+'"/>').join('')+floor.boxes.map(b=>polygon(rect(b),'box')).join('')
   const labels=[],markers=[]
@@ -179,7 +185,11 @@ export function renderMap(el,ctx){
    else if(tap.zone)choose([tap.zone])
    else if(view.zoom<1.8)zoom(2,origin,tap.pt)
   }
-  tap=null;if(!pointers.size)onSave()
+  tap=null
+  if(!pointers.size){
+   if(!ctx.edit&&rot!==angle)draw()
+   onSave()
+  }
  }
  el.onwheel=e=>{e.preventDefault();zoom(e.deltaY>0?.83:1.2,coords(e));onSave()}
  const observer=new ResizeObserver(()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)})
