@@ -216,3 +216,11 @@ main.entering~#toast{top:calc(var(--offset,0px) + var(--top) + 5px)}
 #difference .notice{position:static}
 fieldset label:has(input:checked){background:var(--pale);border-radius:8px}
 fieldset label{padding:8px}
+
+.morePlaces{flex:none;padding:0 6px;font-size:12px;font-weight:600;min-height:44px;color:var(--teal);border-radius:9px}
+.placeActions{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.placeActions button{font-size:14px;padding:8px 3px}
+.placeActions button svg{width:18px}
+.menu:has(+.placeActions){border-bottom:0}
+.itemname{min-width:0}
+@media(max-width:355px){.morePlaces{padding:0 3px}.item .amount{max-width:20%}}

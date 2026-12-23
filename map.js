@@ -98,7 +98,7 @@ export function renderMap(el,ctx){
    let pending=[]
    for(const {poly,part,center} of areas){
     const list=groups.get(part.id)||[],todo=list.filter(i=>i.status==='todo'),focus=list.some(i=>i.id===sess.selected)
-    const highlight=part.id===ctx.highlight
+    const highlight=part.id===ctx.highlight||ctx.otherPins?.includes(part.id)
     out+=polygon(poly,'place '+(ctx.edit?s.double?'yellow':'green':'')+' '+(focus||highlight?'selected':todo.length?'wanted':list.length?'taken':''),'data-zone="'+part.id+'"')
     if(list.length||highlight)pending.push({part,center,list,todo,focus:focus||highlight})
     else if(state.prefs.tags&&part.tags&&sc*Math.max(...[dist(poly[0],poly[1]),dist(poly[0],poly[3])])>63&&view.zoom>=2&&sc*Math.min(dist(poly[0],poly[1]),dist(poly[0],poly[3]))>=14){
@@ -110,7 +110,7 @@ export function renderMap(el,ctx){
    for(const p of pending){
     const pt=screen(p.center)
     const near=markers.find(m=>dist(m.pt,pt)<27&&m.s.id===s.id)
-    if(near){near.list.push(...p.list);near.ids.push(p.part.id);near.focus||=p.focus}
+    if(near){near.list.push(...p.list.filter(i=>!near.list.some(other=>other.id===i.id)));near.ids.push(p.part.id);near.focus||=p.focus}
     else markers.push({pt,s,list:[...p.list],ids:[p.part.id],focus:p.focus})
    }
   }

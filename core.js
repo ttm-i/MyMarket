@@ -5,7 +5,28 @@ export const norm=v=>String(v??'').normalize('NFKC').toLowerCase().replace(/\s/g
 export const split=v=>v.split(/[,、\n]/).map(s=>s.trim()).filter(Boolean)
 export const terms=p=>[p.name,p.ruby,...split(p.aka||'')].filter(Boolean).map(norm)
 export const live=rows=>rows.filter(p=>!p.deleted)
-export const match=(rows,q)=>live(rows).find(p=>norm(p.name)===norm(q))||live(rows).find(p=>terms(p).includes(norm(q)))
+export function exactMatches(rows,q){
+ const n=norm(q),matches=live(rows).filter(p=>terms(p).includes(n))
+ const named=matches.filter(p=>norm(p.name)===n)
+ return named.length?named:matches
+}
+export function match(rows,q){
+ const hits=exactMatches(rows,q)
+ return hits.length===1?hits[0]:undefined
+}
+// A common reading alone does not make two differently named products duplicates.
+export function duplicateOf(rows,p){
+ const names=x=>[x.name,...split(x.aka||'')].map(norm)
+ const candidates=live(rows).filter(x=>x.id!==p.id),keys=names(p)
+ return candidates.find(x=>norm(x.name)===norm(p.name))||
+  candidates.find(x=>names(x).some(t=>keys.includes(t)))
+}
+export const places=p=>p?.loc?[p.loc,...(p.extraLocs||[])]:[]
+export function withPlaces(p,ids){
+ const [loc='',...extraLocs]=new Set(ids.filter(Boolean))
+ return {...p,loc,extraLocs}
+}
+export const partNumber=(face,i)=>face.reverse?face.parts.length-i:i+1
 export const same=(a,b)=>!!(a.pid&&a.pid===b.pid)||norm(a.name)===norm(b.name)
 export const item=(name,p)=>({id:uid(),pid:p?.id||'',name:p?.name||name,qty:'',unit:p?.unit||'',memo:'',status:'todo'})
 export const initial=()=>({shop:null,shelves:[],products:[],sets:[],list:[],history:[],
@@ -23,7 +44,7 @@ export function update(rows,record){
 export function zones(state){
  const map=new Map()
  for(const s of state.shelves)for(const face of s.faces)
-  face.parts.forEach((part,i)=>map.set(part.id,{s,face,part,i,where:s.f+'F　棚'+String(s.no).padStart(2,'0')+' '+face.name+(face.parts.length>1?' '+(i+1):'')}))
+  face.parts.forEach((part,i)=>map.set(part.id,{s,face,part,i,where:s.f+'F　棚'+String(s.no).padStart(2,'0')+' '+face.name+(face.parts.length>1?' '+partNumber(face,i):'')}))
  return map
 }
 export function finish(state){
@@ -34,7 +55,9 @@ export function finish(state){
  state.session=initial().session
 }
 export function pack(type,data,device=''){
- return {app:'MyMarket',v:1,type,device,date:Date.now(),data}
+ // Older apps must reject records they cannot safely edit.
+ const advanced=data.products?.some(p=>p.extraLocs?.length)||data.shelves?.some(s=>s.faces.some(f=>f.reverse))
+ return {app:'MyMarket',v:advanced?2:1,type,device,date:Date.now(),data}
 }
 const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)
 const str=x=>typeof x==='string'&&x.length<=8192
@@ -84,14 +107,14 @@ function store(data){
  records(shelves,s=>validRev(s)&&floors.has(s.f)&&[s.x,s.y,s.angle,s.w,s.h].every(num)&&s.w>0&&s.h>0&&Number.isInteger(s.no)&&
  typeof s.double==='boolean'&&(!s.corners||(array(s.corners,point)&&s.corners.length===4))&&array(s.faces,face=>{
  let last=0
- return name(face.name)&&array(face.parts,p=>{
+ return name(face.name)&&(face.reverse===undefined||typeof face.reverse==='boolean')&&array(face.parts,p=>{
  if(!id(p.id)||parts.has(p.id)||!num(p.end)||p.end<=last||!str(p.tags)||!str(p.aliases))return false
  parts.add(p.id);last=p.end;return true
  })&&last===1
  })&&s.faces.length===(s.double?4:1))
 }
 export function validate(file,expected){
- need(obj(file)&&file.app==='MyMarket'&&file.v===1,'MyMarketの対応形式（第1版）を選んでください')
+ need(obj(file)&&file.app==='MyMarket'&&[1,2].includes(file.v),'MyMarketの対応形式（第1版・第2版）を選んでください')
  const {data:d,type}=file
  need(!JSON.stringify(file).includes('"__proto__":'))
  need(obj(d)&&type===expected&&['list','family','store','backup'].includes(type),'ファイルの種類が違います')
@@ -103,9 +126,12 @@ export function validate(file,expected){
  need(Object.keys(d).every(k=>fields[type].includes(k)))
  if(type==='list'){items(d.list);return file}
  store(d)
+ if(file.v===1)need(!d.shelves.some(s=>s.faces.some(f=>f.reverse)))
  if(type==='store'){need(d.shop&&d.shelves.length);return file}
  const z=zones(d)
- records(d.products,x=>validRev(x)&&name(x.name)&&(!('lost' in x)||str(x.lost))&&[x.ruby,x.aka,x.unit].every(str)&&idOrBlank(x.loc)&&(!x.loc||x.deleted||z.has(x.loc)))
+ records(d.products,x=>validRev(x)&&name(x.name)&&(!('lost' in x)||str(x.lost))&&[x.ruby,x.aka,x.unit].every(str)&&idOrBlank(x.loc)&&(!x.loc||x.deleted||z.has(x.loc))&&
+  (x.extraLocs===undefined||(array(x.extraLocs,k=>id(k)&&k!==x.loc&&(x.deleted||z.has(k)))&&
+  (!x.extraLocs.length||(file.v===2&&!!x.loc))&&new Set(x.extraLocs).size===x.extraLocs.length)))
  records(d.sets,x=>validRev(x)&&name(x.name)&&items(x.items))
  byIdentity(d.products);byIdentity(d.sets)
  if('list' in d)items(d.list)
@@ -124,6 +150,7 @@ export function validate(file,expected){
 // Build a dry-run. No local records are touched until the user accepts.
 function content(row){
  const {rev,prev,linkedIds,...body}=row
+ if(!body.extraLocs?.length)delete body.extraLocs
  return JSON.stringify(body)
 }
 export function plan(local,file){
@@ -145,8 +172,8 @@ export function plan(local,file){
     claimed.add(src.id)
    }
    if(src&&(src.rev===remote.rev||src.prev.includes(remote.rev)))continue
-   const collision=!src&&!remote.deleted&&key!=='shelves'&&live(rows).find(x=>
-    key==='products'?terms(x).some(t=>terms(remote).includes(t)):norm(x.name)===norm(remote.name))
+   const collision=!src&&!remote.deleted&&key!=='shelves'&&(key==='products'?
+    duplicateOf(rows,remote):live(rows).find(x=>norm(x.name)===norm(remote.name)))
    if(collision&&collision.prev.includes(remote.rev))continue
    const entry={key,remote,src,collision}
    if(src&&content(src)===content(remote)){
@@ -199,11 +226,18 @@ export function apply(local,file,review,answers=[],mode='none',listAnswers={}){
   const {key,remote:r,src,collision}=e
   const pos=review.decisions.indexOf(e)
   const decision=pos<0?null:answers[pos]
-  if(pos>=0)need(['local','remote'].includes(decision)||(collision&&decision==='both'))
+  if(pos>=0)need(['local','remote'].includes(decision)||(collision&&decision==='both'&&norm(collision.name)!==norm(r.name))||
+   (decision==='combine'&&key==='products'&&!r.deleted&&!(src||collision).deleted))
   const target=src||(decision!=='both'&&collision)
   if(target){
    need(!resolved.has(target),'複数の変更が同じ登録先に対応しています。別名や「別々に保持」の選択を確認してください')
    resolved.add(target)
+  }
+  if(decision==='combine'){
+   const own=src||collision
+   const combined=withPlaces({...own,ruby:own.ruby||r.ruby,aka:own.aka||r.aka,unit:own.unit||r.unit},[...places(own),...places(r)])
+   s.products[s.products.findIndex(v=>v.id===own.id)]=revision(link(combined,link(r,own)),r)
+   continue
   }
   if(collision&&decision!=='both'){
    const idx=s[key].findIndex(x=>x.id===collision.id)
@@ -218,9 +252,11 @@ export function apply(local,file,review,answers=[],mode='none',listAnswers={}){
  }
  if(file.type!=='list'){
   const z=zones(s),oldZones=zones(local),remoteZones=zones(file.data)
-  for(const p of live(s.products))if(p.loc&&!z.has(p.loc)){
-   const old=oldZones.get(p.loc)||remoteZones.get(p.loc)
-   Object.assign(p,revision({...p,loc:'',lost:old?.where||p.loc}))
+  for(const p of live(s.products)){
+   const ids=places(p),missing=ids.filter(k=>!z.has(k))
+   if(!missing.length)continue
+   const lost=missing.map(k=>oldZones.get(k)?.where||remoteZones.get(k)?.where||k).join('、')
+   Object.assign(p,revision(withPlaces({...p,lost},ids.filter(k=>z.has(k)))))
   }
   const current=byIdentity(live(s.products))
   const received=new Set(review.changes.filter(e=>e.key==='products'&&!e.src&&!e.remote.deleted).map(e=>e.remote.id))
