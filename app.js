@@ -3,7 +3,7 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.3.1'
+const VERSION='0.3.2'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -84,7 +84,7 @@ function listPage(){
  '<div class="topline"><span class="brand">'+icon('ShoppingBasket',24)+'MyMarket</span><div>'+square('history','購入履歴','History')+square('listmenu','リストを共有・受信','Share')+'</div></div>'+
  '<div class="heading"><h1>買い物リスト</h1><b class="total" aria-live="polite">'+(l?l+'品':'')+'</b><button type="button" id="endEntry">完了</button></div>'+
  '<div class="scroll" id="mainScroll">'+listContent()+'</div><div class="compose">'+pills()+
- '<div id="suggest"></div><form id="newitem" class="add">'+icon('Plus')+'<input id="draft" maxlength="160" enterkeyhint="enter" aria-label="商品名" placeholder="商品名を入力" value="'+esc(s.draft)+'" autocomplete="off"><button type="button" aria-label="入力どおりに場所未登録で追加">'+icon('ArrowUp')+'</button></form>'+
+ '<div id="suggest" role="region" aria-label="追加候補"></div><form id="newitem" class="add">'+icon('Plus')+'<span class="draft-window"><span class="consumed" aria-hidden="true"></span><span class="restored" aria-hidden="true"></span><input id="draft" maxlength="160" enterkeyhint="enter" aria-label="商品名" placeholder="商品名を入力" value="'+esc(s.draft)+'" autocomplete="off"></span><button type="button" aria-label="入力どおりに場所未登録で追加">'+icon('ArrowUp')+'</button></form>'+
  btn('start',session().active?'買い物に戻る':'買い物を開始','ShoppingBasket','primary wide',!l&&!session().active?'disabled':'')+'</div></div>'
 }
 function add(i){
@@ -144,41 +144,146 @@ function quick(mode){
 }
 function bindList(){
  const d=$('#draft'),suggestions=$('#suggest'),form=$('#newitem'),done=$('#endEntry')
- let composing=false
- const suggest=()=>{
-  const rows=d.value.trim()?search(d.value):[]
-  suggestions.innerHTML=resultRows(rows.slice(0,Math.max(5,exactMatches(rows,d.value).length)),'quick')
-  suggestions.scrollTop=0
+ const windowEl=d.parentElement,ruler=windowEl.querySelector('.consumed')
+ const restored=windowEl.querySelector('.restored')
+ let composing=false,segment=null,echo=null,frame=0
+ // The logical boundary outlives transient empty values. Clipping is a
+ // rendering detail and must never decide which characters belong to a product.
+ function clip(text){
+  if(ruler.textContent===text)return
+  ruler.textContent=text
+  windowEl.style.setProperty('--consumed',ruler.getBoundingClientRect().width+'px')
+  d.maxLength=160+text.length
  }
- // Keep the focused input mounted. Replacing it closes the iPhone keyboard.
+ const kana=text=>text.replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96))
+ const starts=(text,prefix)=>kana(text).startsWith(kana(prefix))
+ function sameWord(raw,reading){
+  if(kana(raw)===kana(reading))return true
+  return !!reading&&search(reading).some(p=>p.name===raw&&terms(p).includes(norm(reading)))
+ }
+ function read(){
+  const raw=d.value
+  // Some keyboards report the full committed string again after compositionend.
+  // Never strip a matching prefix in a genuinely new editing session.
+  if(!segment&&echo&&raw!==s.draft&&
+     (echo.full.has(kana(raw))||starts(raw,echo.prefix)))segment=echo
+  if(!segment)return raw
+  const {prefix,reading,label}=segment
+  if(!raw)return ''
+  // Conversion may expand a partial search into the selected product name.
+  // Accept an alternate split only when the next word corroborates it.
+  if(label&&label!==prefix&&starts(raw,label)&&
+     (reading||!composing)&&sameWord(raw.slice(label.length),reading)){
+   segment.full.add(kana(raw))
+   return raw.slice(label.length)
+  }
+  if(starts(raw,prefix)){
+   const tail=raw.slice(prefix.length)
+   segment.reading=tail
+   segment.full=new Set([kana(raw)])
+   return tail
+  }
+  if(starts(prefix,raw))return ''
+  // A fresh buffer or pasted replacement can contain just the next word.
+  if(!reading){
+   if(composing)segment.fresh=true
+   return segment.fresh?raw:''
+  }
+  if(sameWord(raw,reading))return raw
+  // If conversion rewrote the join, recover only the last independent
+  // reading or its exact catalog conversion, never a guessed character count.
+  segment.full.add(kana(raw))
+  if(raw.endsWith(reading))return reading
+  segment.recovered=true
+  return reading
+ }
+ function showDraft(value){
+  const raw=d.value
+  const mask=!!value&&!raw.endsWith(value)
+  clip(mask?'':raw.slice(0,raw.length-value.length))
+  restored.textContent=mask?value:''
+  windowEl.classList.toggle('between',!!raw&&!value)
+ }
+ function sync(){
+  if(segment)segment.recovered=false
+  const value=read()
+  showDraft(value)
+  s.draft=value
+  const rows=value.trim()&&document.activeElement===d?search(value):[]
+  suggestions.innerHTML=resultRows(rows.slice(0,Math.max(5,exactMatches(rows,value).length)),'quick')
+  suggestions.scrollTop=0
+  return value
+ }
+ function settle(){
+  frame=0
+  if(composing||!segment||!d.isConnected)return
+  const value=sync()
+  const {recovered}=segment
+  const caret=Math.max(0,d.selectionStart-(d.value.length-value.length))
+  echo=segment
+  segment=null
+  if(d.value!==value){
+   d.value=value
+   if(document.activeElement===d)d.setSelectionRange(recovered?value.length:caret,recovered?value.length:caret)
+  }
+  showDraft(value)
+  persist()
+  if(recovered&&document.activeElement===d)toast('変換前の読みで検索しています')
+ }
+ function afterCommit(){
+  if(segment&&!frame)frame=requestAnimationFrame(settle)
+ }
  function enter(p){
-  const name=d.value.trim()
+  const name=read().trim()
   if(!name)return toast('商品名を入力してください')
   const i=item(name,p)
   if(!add(i))return
-  // End marked text before clearing it on iOS (WebKit #255857).
-  // Restore focus synchronously within the tap that selected the item.
-  if(composing)d.blur()
-  composing=false
   $('#toast').classList.remove('visible')
-  s.draft=d.value=''
-  d.focus({preventScroll:true})
-  suggestions.replaceChildren()
+  echo=null
+  if(composing){
+   const label=(segment?.prefix||'')+i.name
+   segment={prefix:d.value,label,reading:'',full:new Set([kana(d.value)])}
+  }else{
+   segment=null
+   d.value=''
+   d.focus({preventScroll:true})
+  }
+  sync()
   $('#mainScroll').innerHTML=listContent()
   $('.heading .total').textContent=s.list.length+'品'
   $('.compose .primary').disabled=false
   persist(1)
   showAdded(i)
  }
- d.oninput=()=>{if($('#toast').textContent===chooseName)$('#toast').classList.remove('visible');s.draft=d.value;suggest();persist()}
- d.onfocus=()=>{root.classList.add('entering');fitKeyboard();suggest()}
+ d.oninput=e=>{
+  if(e.inputType==='insertFromComposition')composing=false
+  else if(e.isComposing)composing=true
+  if(e.inputType?.startsWith('delete')&&!d.value){echo=null;segment=null}
+  if(['insertFromPaste','insertFromDrop','historyUndo','historyRedo'].includes(e.inputType)){
+   echo=null
+   if(segment&&!starts(d.value,segment.prefix))segment=null
+  }
+  if(echo&&e.inputType==='insertText'&&e.data&&d.value===s.draft+e.data&&(s.draft||e.data.length===1))echo=null
+  if(echo&&d.value!==s.draft&&d.value&&!starts(d.value,echo.prefix)&&!echo.full.has(kana(d.value)))echo=null
+  if($('#toast').textContent===chooseName)$('#toast').classList.remove('visible')
+  sync();persist()
+  if(!composing)afterCommit()
+ }
+ d.onfocus=()=>{
+  setEntryMode(true,form)
+  sync()
+ }
  d.onblur=()=>{
   composing=false
-  root.classList.remove('entering')
-  suggestions.replaceChildren()
+  setEntryMode(false,form)
+  afterCommit()
  }
- d.addEventListener('compositionstart',()=>{composing=true})
- d.addEventListener('compositionend',()=>{composing=false})
+ d.addEventListener('compositionstart',()=>{composing=true;echo=null})
+ d.addEventListener('compositionend',()=>{composing=false;afterCommit()})
+ // insertLineBreak is a separate Return, even if an IME omitted compositionend.
+ d.onbeforeinput=e=>{
+  if(segment&&e.inputType==='insertLineBreak'&&!e.isComposing)composing=false
+ }
  d.onkeydown=e=>{
   if(e.isComposing||composing||e.keyCode===229)return
   if(e.key==='Escape')d.blur()
@@ -186,11 +291,10 @@ function bindList(){
  form.onsubmit=e=>{
   e.preventDefault()
   if(composing)return
-  const {ambiguous,hit}=matchesInput(d.value)
-  if(ambiguous){suggest();toast(chooseName);return}
+  const {ambiguous,hit}=matchesInput(read())
+  if(ambiguous){sync();toast(chooseName);return}
   enter(hit)
  }
- // Cancel the focus transfer, not the tap or the scroll gesture.
  for(const el of [suggestions,form.querySelector('button'),done]){
   el.onpointerdown=e=>{if(e.target.closest('button'))e.preventDefault()}
   el.onmousedown=e=>e.preventDefault()
@@ -925,6 +1029,55 @@ async function applyUpdate(){
   toast('更新を完了できませんでした。設定からもう一度確認してください')
  },10000)
 }
+// Row heights change between the regular and compact lists. Preserve the
+// first visible row within the scrollport, not its absolute scrollTop.
+let entryTransition=0
+function setEntryMode(open,form){
+ if(!form.isConnected)return
+ const list=$('#mainScroll'),top=list.getBoundingClientRect().top
+ const anchor=list.scrollTop>0&&Array.from(list.querySelectorAll('.item,.sectionhead'))
+  .find(row=>row.getBoundingClientRect().bottom>top)
+ const offset=anchor?anchor.getBoundingClientRect().top-top:0
+ const v=window.visualViewport
+ const token=++entryTransition
+ function release(){
+  root.style.removeProperty('--opening-limit')
+  list.style.removeProperty('--opening-space')
+ }
+ release()
+ // A focused field near the lower edge can pan Safari before the first
+ // visualViewport resize. Don't let the collapsing toolbar push it down.
+ if(open&&v&&Math.abs(v.scale-1)<.01){
+  const bottom=form.getBoundingClientRect().bottom-v.offsetTop
+  if(bottom>0&&bottom<v.height)root.style.setProperty('--opening-limit',bottom+8+'px')
+ }
+ if(!open)$('#suggest').replaceChildren()
+ root.classList.toggle('entering',open)
+ fitKeyboard()
+ if(anchor){
+  const rect=anchor.getBoundingClientRect()
+  const target=Math.max(offset,1-rect.height)
+  const position=list.scrollTop+rect.top-list.getBoundingClientRect().top-target
+  // Until the keyboard arrives the short rows can temporarily all fit.
+  // Give the list enough room to retain its old leading item in that gap.
+  const missing=position+list.clientHeight-list.scrollHeight
+  if(open&&v&&missing>0)list.style.setProperty('--opening-space',Math.ceil(missing)+'px')
+  list.scrollTop=position
+ }
+ // iOS can change the visual viewport after its last resize or scroll event.
+ // Sample only through this transition. Don't override user scrolling.
+ if(!v)return
+ const until=performance.now()+650
+ let last=''
+ function follow(now){
+  if(token!==entryTransition||!form.isConnected)return
+  const size=[v.height,v.offsetTop,v.scale,innerHeight].join('/')
+  if(size!==last){last=size;fitKeyboard()}
+  if(now<until)requestAnimationFrame(follow)
+  else release()
+ }
+ requestAnimationFrame(follow)
+}
 function fitKeyboard(){
  const v=window.visualViewport
  if(!v)return
@@ -932,9 +1085,10 @@ function fitKeyboard(){
  const active=gap>110&&Math.abs(v.scale-1)<.01
  const root=document.documentElement
  root.classList.toggle('keyboard',active)
+ root.classList.toggle('short-keyboard-view',v.height<360)
  if(Math.abs(v.scale-1)>=.01)return
  root.style.setProperty('--visible',v.height+'px')
- root.style.setProperty('--offset',v.offsetTop+'px')
+ root.style.setProperty('--offset',Math.max(0,v.offsetTop)+'px')
  root.style.setProperty('--keyboard',Math.max(0,gap-v.offsetTop)+'px')
 }
 async function checkUpdate(manual=true,force=false){

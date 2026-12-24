@@ -185,7 +185,9 @@ progress::-webkit-progress-value{background:var(--teal)}
 /* A standalone iPhone can resize innerHeight along with visualViewport.
    Switch on focus, even when their reported height difference is zero. */
 #endEntry,.total:empty{display:none}
-main.entering{position:fixed;inset:var(--offset,0px) 0 auto;height:var(--visible,100dvh);padding-bottom:0}
+#mainScroll{overflow-anchor:none}
+.entering #mainScroll::after{content:'';display:block;height:var(--opening-space,0px)}
+main.entering{overflow:clip;max-height:var(--opening-limit,none);position:fixed;inset:var(--offset,0px) 0 auto;height:var(--visible,100dvh);padding-bottom:0}
 .entering :is(nav,.topline,.shortcuts,.compose>.primary,.update,.import,.note){display:none}
 .entering .heading{margin:2px 18px 0;gap:10px;flex:none}
 .entering h1{font-size:18px;letter-spacing:-.02em}
@@ -198,11 +200,18 @@ main.entering{position:fixed;inset:var(--offset,0px) 0 auto;height:var(--visible
 .entering .item{min-height:45px}
 .entering .compose{padding:7px 14px 8px}
 .entering .add{margin:0}
-#suggest:not(:empty){max-height:clamp(53px,calc((var(--visible,100dvh) - var(--top) - 150px) * .48),160px);overflow:auto;overscroll-behavior:contain;margin:-6px 2px 6px;padding:0 4px}
-#suggest .option{padding:3px 0}
+#suggest:not(:empty){max-height:clamp(74px,calc((var(--visible,100dvh) - var(--top) - 150px) * .50),166px);overflow:auto;overscroll-behavior:contain;margin:0 0 8px;border:1px solid #b7ded8;border-radius:12px;background:#ebf8f5;scroll-padding-top:24px}
+#suggest:not(:empty)::before{content:'追加候補';display:block;position:sticky;top:0;z-index:1;padding:4px 12px;background:#d6f0ea;color:#075d55;font-size:12px;font-weight:650;line-height:16px;letter-spacing:.05em}
+#suggest .option{padding:0 11px;min-height:48px;border-color:#c7e6df}
 #suggest .option:last-child{border:0}
-#suggest .option small{font-size:13px;margin:0}
-#suggest .option button{min-height:46px}
+#suggest .option button{min-height:48px;color:#11463f}
+#suggest .option button>svg{background:white;border:1px solid #b0dbd3;border-radius:50%;width:26px;height:26px;padding:4px;stroke-width:2.5}
+#suggest .option button:active{background:#cceee6}
+#suggest .option small{font-size:13px;margin:0;color:#486c67}
+#suggest .option button>small{white-space:nowrap;font-weight:550}
+#suggest .option:has(button>small) button{color:#506e6a;font-weight:450}
+.short-keyboard-view #suggest:not(:empty){max-height:51px;margin-bottom:5px;scroll-padding-top:0}
+.short-keyboard-view #suggest:not(:empty)::before{display:none}
 .entering .add button{width:40px;height:40px}
 main.entering~#toast{top:calc(var(--offset,0px) + var(--top) + 5px)}
 .keyboard #toast{top:calc(var(--offset) + 5px)}
@@ -224,3 +233,10 @@ fieldset label{padding:8px}
 .menu:has(+.placeActions){border-bottom:0}
 .itemname{min-width:0}
 @media(max-width:355px){.morePlaces{padding:0 3px}.item .amount{max-width:20%}}
+
+/* Clip only the already-added part of an active marked string. */
+.draft-window{position:relative;display:flex;flex:1;min-width:0;overflow:clip;align-items:center}
+.draft-window #draft{margin-left:calc(-1 * var(--consumed,0px));max-width:none;flex:1 0 0;min-width:0}
+.draft-window .consumed{position:absolute;visibility:hidden;white-space:pre;pointer-events:none;font:inherit;font-size:16px}
+.draft-window.between::after{content:'次の商品名を入力';position:absolute;left:2px;color:#778989;pointer-events:none;font-size:16px;white-space:nowrap}
+.draft-window .restored:not(:empty){position:absolute;z-index:1;inset:0;display:flex;align-items:center;pointer-events:none;color:#183133;background:#f2f6f5;white-space:pre;overflow:hidden}
