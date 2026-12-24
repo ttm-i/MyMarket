@@ -3,7 +3,7 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.3.0'
+const VERSION='0.3.1'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -156,15 +156,18 @@ function bindList(){
   if(!name)return toast('商品名を入力してください')
   const i=item(name,p)
   if(!add(i))return
+  // End marked text before clearing it on iOS (WebKit #255857).
+  // Restore focus synchronously within the tap that selected the item.
+  if(composing)d.blur()
   composing=false
   $('#toast').classList.remove('visible')
   s.draft=d.value=''
+  d.focus({preventScroll:true})
   suggestions.replaceChildren()
   $('#mainScroll').innerHTML=listContent()
   $('.heading .total').textContent=s.list.length+'品'
   $('.compose .primary').disabled=false
   persist(1)
-  d.focus({preventScroll:true})
   showAdded(i)
  }
  d.oninput=()=>{if($('#toast').textContent===chooseName)$('#toast').classList.remove('visible');s.draft=d.value;suggest();persist()}
