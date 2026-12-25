@@ -3,7 +3,7 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.3.2'
+const VERSION='0.3.3'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -161,15 +161,38 @@ function bindList(){
   if(kana(raw)===kana(reading))return true
   return !!reading&&search(reading).some(p=>p.name===raw&&terms(p).includes(norm(reading)))
  }
+ // A commit can replace several partial searches with full product names or
+ // readings. Test only complete sequences, without enumerating all spellings.
+ function alreadySelected(part,raw){
+  if(!part||!raw||part.reading||part.fresh)return false
+  const text=norm(raw)
+  let offsets=new Set([0])
+  for(const words of part.selections){
+   const next=new Set()
+   for(const i of offsets)for(const word of words){
+    if(text.startsWith(word,i))next.add(i+word.length)
+   }
+   if(!next.size)return false
+   offsets=next
+  }
+  return offsets.has(text.length)
+ }
  function read(){
   const raw=d.value
   // Some keyboards report the full committed string again after compositionend.
   // Never strip a matching prefix in a genuinely new editing session.
   if(!segment&&echo&&raw!==s.draft&&
-     (echo.full.has(kana(raw))||starts(raw,echo.prefix)))segment=echo
+     (echo.full.has(kana(raw))||starts(raw,echo.prefix)||alreadySelected(echo,raw)))segment=echo
   if(!segment)return raw
   const {prefix,reading,label}=segment
   if(!raw)return ''
+  if(alreadySelected(segment,raw)){
+   // Typing う after ぎゅうにゅ can also begin うどん. Keep every
+   // appended character searchable until the IME actually commits.
+   if(composing&&starts(raw,prefix))return raw.slice(prefix.length)
+   segment.full.add(kana(raw))
+   return ''
+  }
   // Conversion may expand a partial search into the selected product name.
   // Accept an alternate split only when the next word corroborates it.
   if(label&&label!==prefix&&starts(raw,label)&&
@@ -186,7 +209,10 @@ function bindList(){
   if(starts(prefix,raw))return ''
   // A fresh buffer or pasted replacement can contain just the next word.
   if(!reading){
-   if(composing)segment.fresh=true
+   // isComposing is also true on the final rewrite. A replacement of the
+   // entire buffer is not proof that the next search has begun.
+   if(composing&&(segment.restarted||[...raw].length===1||search(raw).length))segment.fresh=true
+   if(!segment.fresh)segment.full.add(kana(raw))
    return segment.fresh?raw:''
   }
   if(sameWord(raw,reading))return raw
@@ -242,7 +268,9 @@ function bindList(){
   echo=null
   if(composing){
    const label=(segment?.prefix||'')+i.name
-   segment={prefix:d.value,label,reading:'',full:new Set([kana(d.value)])}
+   const previous=segment&&starts(d.value,segment.prefix)?segment.selections:[]
+   const words=new Set([name,i.name,p?.ruby].map(norm).filter(Boolean))
+   segment={prefix:d.value,label,reading:'',full:new Set([kana(d.value)]),selections:[...previous,words]}
   }else{
    segment=null
    d.value=''
@@ -258,13 +286,20 @@ function bindList(){
  d.oninput=e=>{
   if(e.inputType==='insertFromComposition')composing=false
   else if(e.isComposing)composing=true
-  if(e.inputType?.startsWith('delete')&&!d.value){echo=null;segment=null}
+  // Safari may delete the marked range before inserting its confirmed form.
+  if(e.inputType?.startsWith('delete')&&!d.value&&!composing&&!segment)echo=null
   if(['insertFromPaste','insertFromDrop','historyUndo','historyRedo'].includes(e.inputType)){
    echo=null
    if(segment&&!starts(d.value,segment.prefix))segment=null
   }
   if(echo&&e.inputType==='insertText'&&e.data&&d.value===s.draft+e.data&&(s.draft||e.data.length===1))echo=null
-  if(echo&&d.value!==s.draft&&d.value&&!starts(d.value,echo.prefix)&&!echo.full.has(kana(d.value)))echo=null
+  if(echo&&d.value!==s.draft&&d.value&&!starts(d.value,echo.prefix)&&!echo.full.has(kana(d.value))){
+   const last=echo.selections.at(-1)
+   const sameEnding=echo.selections.length>1&&[...last].some(word=>word.length>1&&norm(d.value).endsWith(word))
+   const replay=e.inputType==='insertFromComposition'||(sameEnding&&!search(d.value).length)
+   if(!echo.reading&&!echo.fresh&&replay)echo.full.add(kana(d.value))
+   else if(!alreadySelected(echo,d.value))echo=null
+  }
   if($('#toast').textContent===chooseName)$('#toast').classList.remove('visible')
   sync();persist()
   if(!composing)afterCommit()
@@ -278,7 +313,11 @@ function bindList(){
   setEntryMode(false,form)
   afterCommit()
  }
- d.addEventListener('compositionstart',()=>{composing=true;echo=null})
+ d.addEventListener('compositionstart',()=>{
+  composing=true
+  if(segment)segment.restarted=true
+  echo=null
+ })
  d.addEventListener('compositionend',()=>{composing=false;afterCommit()})
  // insertLineBreak is a separate Return, even if an IME omitted compositionend.
  d.onbeforeinput=e=>{
@@ -291,7 +330,13 @@ function bindList(){
  form.onsubmit=e=>{
   e.preventDefault()
   if(composing)return
-  const {ambiguous,hit}=matchesInput(read())
+  const value=read()
+  if(!value.trim()&&(segment||echo)){
+   // Return on an empty logical draft only finishes the already-added items.
+   if(segment)afterCommit()
+   return
+  }
+  const {ambiguous,hit}=matchesInput(value)
   if(ambiguous){sync();toast(chooseName);return}
   enter(hit)
  }
