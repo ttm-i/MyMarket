@@ -3,7 +3,7 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.3.3'
+const VERSION='0.4.0'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -54,6 +54,72 @@ function persist(important=0,before,label){
 }
 function refresh(important=0){close();render();persist(important)}
 function warnBackup(){return s.prefs.notify&&s.dirty>0&&(s.dirty>=50||Date.now()-s.since>=30*86400000)}
+function prepRow(i){
+ const status=i.status==='done'?'取得済み':i.status==='skip'?'見送り':''
+ return '<div class="item prep '+i.status+'">'+
+  btn('remove:'+i.id,'削除',null,'swipeDelete','disabled')+
+  '<button class="prepEdit" data-act="detail:'+i.id+'" aria-haspopup="dialog">'+
+  '<span class="itemname grow"><span>'+esc(i.name)+'</span>'+(i.memo?'<small>'+esc(i.memo)+'</small>':'')+'</span>'+
+  (status?'<span class="itemStatus">'+status+'</span>':'')+
+  '<span class="amount">'+esc(amount(i))+'</span></button></div>'
+}
+
+// The exposed action always requires a separate tap, even after a full swipe.
+function bindSwipes(list){
+ let drag,ignoreClick=false
+ function settle(row,open){
+  row.classList.remove('dragging')
+  row.classList.toggle('revealed',open)
+  row.querySelector('.swipeDelete').disabled=!open
+  row.style.removeProperty('--shift')
+ }
+ function dismiss(except){
+  const open=list.querySelector('.revealed')
+  if(open&&open!==except)settle(open,false)
+ }
+ list.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0)return
+  ignoreClick=false
+  const row=e.target.closest('.prep')
+  dismiss(row)
+  const front=e.target.closest('.prepEdit')
+  if(!front)return
+  drag={row,id:e.pointerId,x:e.clientX,y:e.clientY,width:row.querySelector('.swipeDelete').offsetWidth,
+   open:row.classList.contains('revealed')}
+  front.setPointerCapture(e.pointerId)
+ }
+ list.onpointermove=e=>{
+  if(!drag||drag.id!==e.pointerId)return
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+  if(!drag.moving){
+   if(Math.max(Math.abs(dx),Math.abs(dy))<8)return
+   ignoreClick=true
+   if(Math.abs(dy)>=Math.abs(dx)){drag=null;return}
+   drag.moving=true
+   drag.row.classList.add('dragging')
+  }
+  drag.shift=Math.max(-drag.width,Math.min(0,dx-(drag.open?drag.width:0)))
+  drag.row.style.setProperty('--shift',drag.shift+'px')
+ }
+ list.onpointerup=list.onpointercancel=list.onlostpointercapture=e=>{
+  if(!drag||drag.id!==e.pointerId)return
+  const {row,moving,shift,width,open}=drag
+  drag=null
+  if(moving)settle(row,e.type==='pointerup'?shift<-width*.4:open)
+  else if(open&&e.type==='pointerup'){
+   settle(row,false)
+   ignoreClick=true
+  }
+ }
+ list.addEventListener('click',e=>{
+  const row=e.target.closest('.prep')
+  if(!row||(!e.detail&&!e.pointerType))return
+  if(ignoreClick){e.stopPropagation();ignoreClick=false}
+ },true)
+ list.addEventListener('keydown',e=>{if(e.key==='Escape')dismiss()})
+ list.onscroll=()=>{if(!drag)dismiss()}
+ $('#draft').addEventListener('focus',()=>dismiss())
+}
 function itemRow(i){
  const p=product(i.pid),selected=session().selected===i.id&&active()
  return '<div class="item '+i.status+(selected?' current':'')+'">'+
@@ -69,7 +135,7 @@ function listGroups(){
   if(!rows.length)return ''
   const hide=active()&&n&&n!==session().floor&&!expanded.has(n)
   return '<section class="listgroup"><button class="sectionhead" data-act="expand:'+n+'">'+(n?n+'F':icon('MapPinOff',16)+' 場所未登録')+'<span>残り '+pending(rows)+'品</span>'+(active()&&n&&n!==session().floor?icon(hide?'ChevronRight':'ChevronDown',16):'')+'</button>'+
-   (hide?'':rows.map(itemRow).join(''))+'</section>'
+   (hide?'':rows.map(active()?itemRow:prepRow).join(''))+'</section>'
  }).join('')+(s.list.some(i=>i.status==='done')?btn('sort','取得済みをグループの下へ','MoveDown','muted wide'):'')
 }
 function listContent(){
@@ -94,7 +160,7 @@ function add(i){
 }
 function showAdded(i){
  const list=$('#mainScroll')
- const row=list?.querySelector('[data-act="locate:'+i.id+'"]')?.parentElement
+ const row=list?.querySelector('[data-act="detail:'+i.id+'"]')?.parentElement
  if(!row)return
  const bounds=list.getBoundingClientRect(),r=row.getBoundingClientRect()
  if(r.bottom>bounds.bottom)list.scrollTop+=r.bottom-bounds.bottom
@@ -143,6 +209,7 @@ function quick(mode){
  $('#query').oninput=show;show()
 }
 function bindList(){
+ bindSwipes($('#mainScroll'))
  const d=$('#draft'),suggestions=$('#suggest'),form=$('#newitem'),done=$('#endEntry')
  const windowEl=d.parentElement,ruler=windowEl.querySelector('.consumed')
  const restored=windowEl.querySelector('.restored')
@@ -353,21 +420,85 @@ function bindList(){
  form.querySelector('button').onclick=()=>enter(null)
  done.onclick=()=>d.blur()
 }
-function amountFields(i){
- return '<div class="fields">'+input('数量','qty',i.qty,'inputmode="decimal"')+input('単位','unit',i.unit,'list="units"')+'</div><datalist id="units">'+['個','本','袋','パック','箱','枚','玉','g','kg','mL','L'].map(t=>'<option>'+t+'</option>').join('')+'</datalist>'+input('メモ','memo',i.memo,'placeholder="例　薄切り"')
+function amountFields(i,stepper=false){
+ const quantity=stepper?'<div class="quantity"><label for="quantity">数量</label><div class="stepper">'+
+  btn('decrease','数量を減らす','Minus','square','data-step="-1"')+
+  '<input id="quantity" name="qty" maxlength="300" autocomplete="off" inputmode="decimal" value="'+esc(i.qty)+'">'+
+  btn('increase','数量を増やす','Plus','square','data-step="1"')+'</div></div>':input('数量','qty',i.qty,'inputmode="decimal"')
+ return '<div class="fields">'+quantity+input('単位','unit',i.unit,'list="units"')+'</div><datalist id="units">'+['個','本','袋','パック','箱','枚','玉','g','kg','mL','L'].map(t=>'<option>'+t+'</option>').join('')+'</datalist>'+input('メモ','memo',i.memo,'placeholder="例　薄切り"')
 }
+function prepDetail(i,draft=i){
+ const p=product(i.pid),locs=places(p)
+ const heading=p?'<h2 class="productTitle">'+esc(i.name)+'</h2>':input('商品名','name',draft.name,'required')
+ const locations=locs.map((loc,n)=>row('preview:'+i.id+':'+loc,z.get(loc).where,'Map',n===0&&locs.length>1?'メイン':'')).join('')
+ modal('商品の詳細',heading+amountFields(draft,true)+
+  '<h3>陳列場所</h3>'+locations+
+  row('register:'+i.id,locs.length?'陳列場所を変更':'陳列場所を登録',locs.length?'Pencil':'Plus')+
+  btn('remove:'+i.id,'リストから削除','Trash2','danger wide removeItem'),
+  f=>saveItem(i,{...f,name:p?i.name:f.name}),null,
+  btn('close','キャンセル')+'<h2>商品の詳細</h2><button type="submit">保存</button>')
+ const form=sheet.querySelector('form')
+ form.className='prepDetail'
+ const qty=form.elements.qty
+ const minus=form.querySelector('[data-step="-1"]'),plus=form.querySelector('[data-step="1"]')
+ const number=()=>{
+  const v=qty.value.trim().normalize('NFKC')
+  return v===''?0:/^(?:\d+\.?\d*|\.\d+)$/.test(v)?Number(v):NaN
+ }
+ function sync(){
+  const n=number()
+  minus.disabled=!(n>0&&n<=Number.MAX_SAFE_INTEGER)
+  plus.disabled=!(n>=0&&n<Number.MAX_SAFE_INTEGER)
+ }
+ for(const button of [minus,plus])button.onclick=()=>{
+  const next=number()+Number(button.dataset.step)
+  qty.value=next>0?String(+next.toFixed(10)):''
+  sync()
+ }
+ qty.oninput=sync
+ sync()
+}
+
+// Keep the form mounted. Inspecting a shelf must not change the shopping
+// session's floor, selection, zoom, or the unsaved list item.
+function previewLocation(i,loc){
+ const spot=z.get(loc),floor=s.shop.floors.find(f=>f.n===spot.s.f)
+ const panel=document.createElement('dialog')
+ panel.className='placePreview'
+ panel.setAttribute('aria-label',i.name+'の陳列場所')
+ panel.innerHTML='<header><button type="button">'+icon('ChevronLeft')+'戻る</button><h2>'+esc(spot.where)+'</h2></header>'+
+  '<div class="mapregion"><div id="map"></div><div class="maptools">'+
+  square('reset','全体を表示','Maximize')+square('focus','商品を表示','MapPin')+square('plus','拡大','Plus')+square('minus','縮小','Minus')+'</div></div>'
+ document.body.append(panel)
+ panel.showModal()
+ const preview=renderMap(panel.querySelector('#map'),{state:{...s,session:{views:{}}},floor,
+  groups:new Map(),highlight:loc,caption:i.name,choose:()=>{},onSave:()=>{}})
+ preview.focus(loc,false)
+ panel.querySelector('header button').onclick=()=>panel.close()
+ panel.querySelector('.maptools').onclick=e=>{
+  e.stopPropagation()
+  const action=e.target.closest('button')?.dataset.act
+  if(action==='focus')preview.focus(loc,true)
+  else if(action)preview.adjust({reset:0,plus:1.4,minus:1/1.4}[action])
+ }
+ panel.onclose=()=>{preview.destroy();panel.remove()}
+}
+
 function editItem(i){
  modal('リストを編集',input('商品名','name',i.name,i.pid?'readonly':'required')+amountFields(i)+
  submit('保存')+row('register:'+i.id,zoneOf(i)?'陳列位置を変更':'陳列位置を登録','MapPin')+
  row('skip:'+i.id,i.status==='skip'?'未取得に戻す':'今回は見送る','SkipForward')+
- btn('remove:'+i.id,'リストから削除','Trash2','danger wide'),f=>{
-  const p=product(i.pid)||match(s.products,f.name),name=p?.name||f.name.trim()
+ btn('remove:'+i.id,'リストから削除','Trash2','danger wide'),f=>saveItem(i,f))
+}
+function saveItem(i,f){
+  const literal=!active()&&f.name.trim()===i.name
+  const p=product(i.pid)||(literal?null:match(s.products,f.name))
+  const name=p?.name||f.name.trim()
   if(!name)return toast('商品名を入力してください')
   if(s.list.some(x=>x.id!==i.id&&same(x,{pid:p?.id,name})))return toast('すでに追加されています')
   Object.assign(i,{pid:p?.id||'',name,qty:f.qty.trim(),unit:f.unit.trim(),memo:f.memo.trim()})
   if(p&&i.unit&&i.unit!==p.unit)update(s.products,{...p,unit:i.unit})
   refresh(1)
- })
 }
 function history(){
  tab='history';render()
@@ -413,6 +544,7 @@ function catalogResults(){
  empty(productQuery?'一致する商品はありません':'商品を登録すると、売り場から探せます','Boxes')+btn('newproduct','商品を登録','Plus','wide line')
 }
 
+let prepReturn
 let productDraft,continuous=false,returnItem,batchZone=''
 function locationFields(p){
  if(!p.loc)return row('pick','マップから位置を選ぶ','MapPin')
@@ -448,8 +580,8 @@ function productForm(focusName=false){
  (continuous?info('同じ区画に続けて登録します。'):'')+
  input('商品名','name',p.name,'required maxlength="100"')+'<div id="match"></div>'+
  input('よみ（任意）','ruby',p.ruby)+'<div id="ime"></div>'+input('別名（任意）','aka',p.aka,'placeholder="複数の場合は「、」で区切る"')+
- input('単位（任意）','unit',p.unit)+locationFields(p)+submit(continuous?'登録して次へ':'保存')+
- (existing?btn('delproduct:'+p.id,'商品を削除','Trash2','wide danger'):''),
+ input('単位（任意）','unit',p.unit)+locationFields(p)+submit(continuous?'登録して次へ':prepReturn?'商品を保存して詳細に戻る':'保存')+
+ (existing&&!prepReturn?btn('delproduct:'+p.id,'商品を削除','Trash2','wide danger'):''),
  ()=>{
  readProduct()
  if(!p.name)return toast('商品名を入力してください')
@@ -463,6 +595,7 @@ function productForm(focusName=false){
  commitProduct()
  },focusName?'[name=name]':'[data-act="pick"]')
  const el=sheet.querySelector('[name=name]')
+ if(prepReturn&&existing)el.readOnly=true
  el.oninput=()=>{
  const d=match(live(s.products).filter(v=>v.id!==p.id),el.value)
  $('#match').textContent=d?'登録済み候補　'+d.name:''
@@ -480,12 +613,30 @@ function commitProduct(){
  }
  if(returnItem)returnItem.pid=p.id
  refresh(1)
+ if(prepReturn){
+  if(prepReturn.draft.unit===returnItem.unit)prepReturn.draft.unit=p.unit
+  return resumePrep()
+ }
  if(continuous)editProduct({loc:batchZone||p.loc},null,true)
  else toast('商品を保存しました')
 }
+function resumePrep(){
+ const {draft,scroll}=prepReturn
+ prepReturn=null
+ $('#mainScroll').scrollTop=scroll
+ prepDetail(returnItem,draft)
+}
 function register(i){
- const p=product(i.pid)||match(s.products,i.name)
- editProduct(p||{name:i.name,unit:i.unit},i)
+ let name=i.name
+ if(tab==='list'){
+  if(!s.shop)return toast('先に「設定」で店舗データを読み込んでください')
+  const draft=Object.fromEntries(new FormData(sheet.querySelector('form')))
+  name=(draft.name??i.name).trim()
+  if(!name)return toast('商品名を入力してください')
+  prepReturn={draft,scroll:$('#mainScroll').scrollTop}
+ }
+ const p=product(i.pid)||match(s.products,name)
+ editProduct(p||{name,unit:i.unit},i)
  if(s.shop&&!p?.loc)beginPicker()
 }
 function beginPicker(append=false){
@@ -929,7 +1080,7 @@ function act(action){
  const i=getItem(id),p=product(id),a=z.get(id),b=session()
  switch(k){
  case 'tab':tab=id;editor=false;picker=null;productQuery='';historyQuery='';refresh();if($('#mainScroll'))$('#mainScroll').scrollTop=0;break
- case 'close':close();break
+ case 'close':if(prepReturn&&!picker)resumePrep();else close();break
  case 'history':history();break
  case 'start':start();break
  case 'quick':quick(id);break
@@ -944,6 +1095,8 @@ function act(action){
  case 'check':toggle(i);break
  case 'locate':locate(i);break
  case 'edit':editItem(i);break
+ case 'detail':prepDetail(i);break
+ case 'preview':previewLocation(i,j);break
  case 'skip':toggle(i,i.status==='skip'?'todo':'skip');break
  case 'remove':
  lastRemoved={i,index:s.list.indexOf(i)};s.list=s.list.filter(x=>x!==i);refresh(1)
@@ -1023,7 +1176,7 @@ function act(action){
  case 'points':modal('復元ポイント',points.length?points.map((pt,l)=>row('point:'+l,pt.label,'History',date(pt.date))).join(''):info('読み込み前の状態を最新3回分保存します。'));break
  case 'point':reviewFile(validate(pack('backup',points[id].state),'backup'));break
  case 'erasehistory':confirmAction('購入履歴をすべて削除','よく買う商品の集計も消えます。商品と買い物リストは残ります。','すべて削除',()=>{s.history=[];refresh(1)});break
- case 'help':modal('MyMarket の使い方',info('店舗ファイルを読み込み、マップの棚をタップして商品を登録します。場所が不明なものもリストに追加できます。')+info('同じ読みの候補が出たら選んで追加。上矢印なら入力したまま追加します。複数の売り場は「ほか○か所」から選べます。')+info('買い物中は商品名で棚を表示し、再タップで拡大。チェックで取得済み、… から見送りや数量変更ができます。')+info('家族へはリストの共有ボタンから送信。復旧用の全体バックアップは別に保管してください。')+info('起動状態　'+(navigator.serviceWorker?.controller?'オフライン対応中':'初回準備中または未対応')+' ／ 端末内データ読込済み')+btn('reload','再読み込み','RefreshCw','wide'));break
+ case 'help':modal('MyMarket の使い方',info('店舗ファイルを読み込み、マップの棚をタップして商品を登録します。場所が不明なものもリストに追加できます。')+info('同じ読みの候補が出たら選んで追加。上矢印なら入力したまま追加します。買い物中は「ほか○か所」で別の売り場も確認できます。')+info('リストの行をタップすると数量やメモを編集し、陳列場所を確認できます。左にスワイプして「削除」を押すとリストから外せます。')+info('買い物中は商品名で棚を表示し、再タップで拡大。チェックで取得済み、… から見送りや数量変更ができます。')+info('家族へはリストの共有ボタンから送信。復旧用の全体バックアップは別に保管してください。')+info('起動状態　'+(navigator.serviceWorker?.controller?'オフライン対応中':'初回準備中または未対応')+' ／ 端末内データ読込済み')+btn('reload','再読み込み','RefreshCw','wide'));break
  case 'reload':location.reload();break
  case 'checkupdate':checkUpdate();break
  case 'update':confirmAction('最新版に更新','リストを保存してからアプリを再読み込みします。','再読み込みして更新',applyUpdate);break
@@ -1162,6 +1315,9 @@ async function init(){
  render()
  document.addEventListener('visibilitychange',()=>{if(document.hidden)persist();else checkUpdate(false)})
  sheet.addEventListener('close',showUpdate)
+ sheet.addEventListener('cancel',e=>{
+  if(prepReturn&&!picker){e.preventDefault();resumePrep()}
+ })
  window.addEventListener('pagehide',()=>persist())
  if(!('serviceWorker' in navigator))return
  navigator.serviceWorker.addEventListener('controllerchange',()=>{

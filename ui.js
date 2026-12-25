@@ -11,8 +11,9 @@ export const date=t=>t?new Date(t).toLocaleString('ja-JP',{year:'numeric',month:
 export const info=t=>'<p class="hint">'+esc(t)+'</p>'
 export const row=(act,label,ic,note='')=>'<button type="button" class="menu" data-act="'+esc(act)+'">'+icon(ic)+'<span>'+esc(label)+'</span><small>'+esc(note)+'</small>'+icon('ChevronRight',16)+'</button>'
 export const sheet=globalThis.document?.querySelector('#sheet')
-export function modal(title,content,fn,focus){
- sheet.innerHTML='<form><header><h2>'+esc(title)+'</h2>'+square('close','閉じる','X')+'</header><div class="body">'+content+'</div></form>'
+export function modal(title,content,fn,focus,header){
+ sheet.setAttribute('aria-label',title)
+ sheet.innerHTML='<form><header>'+(header||'<h2>'+esc(title)+'</h2>'+square('close','閉じる','X'))+'</header><div class="body">'+content+'</div></form>'
  sheet.querySelector('form').onsubmit=ev=>{ev.preventDefault();if(fn)fn(Object.fromEntries(new FormData(ev.target)))}
  const target=focus&&sheet.querySelector(focus)
  if(target)target.setAttribute('autofocus','')
