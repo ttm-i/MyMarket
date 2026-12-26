@@ -141,7 +141,9 @@ export function validate(file,expected){
  records(d.history,h=>Number.isSafeInteger(h.date)&&h.date>0&&h.date<8640000000000000&&items(h.items))
  need(obj(p)&&obj(b)&&(!('merged' in d)||Number.isSafeInteger(d.merged))&&str(p.device)&&[p.edit,p.tags,p.notify,b.active].every(t=>typeof t==='boolean')&&
  ['fixed','smooth','step'].includes(p.rotation)&&num(p.offset)&&[0,1,2].includes(b.panel)&&num(b.floor)&&
- idOrBlank(b.selected)&&num(b.scroll)&&obj(b.views)&&Object.entries(b.views).every(([k,v])=>/^\d+$/.test(k)&&point(v.center)&&num(v.zoom)&&v.zoom>=1&&v.zoom<=16)&&
+ (b.sortedDone===undefined||array(b.sortedDone,id))&&(b.sortedSkip===undefined||array(b.sortedSkip,id))&&
+ (b.genre===undefined||typeof b.genre==='boolean')&&(b.spot===undefined||idOrBlank(b.spot))&&
+ idOrBlank(b.selected)&&num(b.scroll)&&obj(b.views)&&Object.entries(b.views).every(([k,v])=>/^\d+$/.test(k)&&point(v.center)&&(v.fitWidth===undefined||num(v.fitWidth)&&num(v.fitHeight)&&v.fitHeight>0)&&num(v.zoom)&&v.zoom>=1&&v.zoom<=16)&&
  str(d.draft)&&[d.dirty,d.since,d.exported].every(x=>Number.isSafeInteger(x)&&x>=0))
  }
  return file

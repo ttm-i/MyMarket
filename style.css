@@ -145,10 +145,27 @@ progress::-webkit-progress-value{background:var(--teal)}
 .maptools button{height:44px;min-height:44px;width:46px}
 .maptools svg{width:19px}
 .panel{flex:none;padding-top:0;overflow:hidden;transition:height .16s;border-top:1px solid var(--line)}
-.panel.h0{height:15%}.panel.h1{height:40%}.panel.h2{height:min(70%,calc(100% - 260px))}
-.handle{touch-action:none;min-height:28px;height:28px;padding:0 8px;display:flex;flex:none}
+.panel.h0{height:64px}.panel.h1{height:max(95px,40%)}.panel.h2{height:max(120px,min(70%,calc(100% - 260px)))}
+.handle{display:flex;width:100%;height:19px;min-height:19px;padding:0 8px;touch-action:none}
 .handle i{background:#c5d0ce;width:42px;height:5px;border-radius:8px}
-.shoppinghead{margin:0 12px 0 20px;height:35px}
+
+.panelGrip{touch-action:none;user-select:none;-webkit-user-select:none;cursor:ns-resize;flex:none;background:white}
+.panel.dragging{transition:none}
+.shoppinghead{margin:0 10px 0 20px;height:44px;gap:3px}
+.shoppinghead b{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px}
+.shoppinghead small{font-size:13px;font-weight:500}
+.shoppinghead .allRows{font-size:15px}
+.tripTitle{padding-left:20px}
+.tripTitle button{font-weight:600;font-size:16px}
+.maptools .modeButton{min-height:40px;height:40px;margin:2px;width:auto;padding:0 10px;gap:4px;white-space:nowrap;font-size:13px;border-radius:12px}
+.modeButton[aria-pressed=true]{color:white;background:var(--teal)}
+.floor .caption[data-genre]{pointer-events:auto;cursor:zoom-in}
+.floor .genreSelected{fill:#a8e3d8;stroke:var(--teal);stroke-width:2;vector-effect:non-scaling-stroke}
+.genreReadout:not(:empty){position:absolute;top:7px;left:50%;transform:translateX(-50%);width:max-content;max-width:95%;max-height:calc(50% - 30px);overflow:auto;overflow-wrap:anywhere;border-radius:11px;background:#15493f;color:white;box-shadow:0 2px 5px #132e2922;font-size:16px;font-weight:600;padding:5px 12px;line-height:1.4}
+#detailTitle:focus{outline:none}
+.prepDetail header button:focus-visible{border-radius:9px;outline-offset:1px}
+@media(prefers-reduced-motion:reduce){.panel{transition:none}}
+
 .nomap .panel{height:auto;flex:1}.nomap .hint{text-align:center}
 .floor .outer{fill:white;stroke:#92a9a8;stroke-width:1.7}
 .wall{fill:none;stroke:#a6b9b7;stroke-width:1.5}
@@ -157,6 +174,7 @@ progress::-webkit-progress-value{background:var(--teal)}
 .place.yellow{fill:#fee6a3;stroke:#ccaa5f}
 .place.green{fill:#cbe6be;stroke:#92b182}
 .place.wanted{fill:#ffc373;stroke:#db741d}
+.floor .place.filtered{stroke:#00675d;stroke-width:2;vector-effect:non-scaling-stroke}
 .place.taken{fill:#71c6a8;stroke:#229463}
 .place.selected{fill:#ffbd58;stroke:#00675d;stroke-width:2}
 .floor text,.detail text{text-anchor:middle;dominant-baseline:central;font-size:12px;font-weight:600;fill:#365153;pointer-events:none}
@@ -174,7 +192,7 @@ progress::-webkit-progress-value{background:var(--teal)}
 .update{flex:none;width:100%;background:var(--pale);color:#075e56;font-size:15px;border-bottom:1px solid var(--line)}
 .keyboard .update{display:none}
 @media(min-width:700px){body{padding:16px}main{height:calc(100dvh - 32px);border:1px solid #dbe7e3;border-radius:23px;box-shadow:0 6px 30px #15403809}dialog{margin:auto;border-radius:20px}.compose,.scroll{padding-left:30px;padding-right:30px}.heading{margin-left:30px;margin-right:30px}.topline{margin:15px 20px 5px 30px}.navbtn{min-height:68px}}
-@media(max-height:690px){.heading{margin-bottom:5px}h1{font-size:25px}.welcome img{width:132px}.welcome{padding:8px 0}.compose{padding-bottom:8px}.topline{margin-top:3px}.navbtn{min-height:52px}.panel.h2{height:58%}}
+@media(max-height:690px){.heading{margin-bottom:5px}h1{font-size:25px}.welcome img{width:132px}.welcome{padding:8px 0}.compose{padding-bottom:8px}.topline{margin-top:3px}.navbtn{min-height:52px}}
 @media(max-width:350px){.compose,.scroll{padding-left:13px;padding-right:13px}.shortcuts button{font-size:13px}.shoppinghead{font-size:14px}.import{padding:10px}.navbtn{white-space:nowrap}.import small{font-size:11px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
