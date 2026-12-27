@@ -378,9 +378,10 @@ fieldset label{padding:8px}
 .faceSwitch:not([hidden]){display:flex;gap:3px;background:#eff4f3;padding:3px;border-radius:11px;margin-bottom:12px}
 .faceSwitch button{font-size:14px;flex:1;min-height:35px;color:#496364;padding:4px}
 .faceSwitch .chosen{background:white;color:var(--teal);border-radius:9px;box-shadow:0 1px 4px #152e3021;font-weight:700}
-.stripWindow{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;position:relative;padding-bottom:8px}
+.stripWindow{height:52px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;position:relative}
 .sectionStrip{display:flex;min-width:100%;width:max-content;border:1px solid #93bdb6;border-radius:10px;overflow:hidden}
 .sectionStrip button{padding:4px 0;font-size:15px;color:#245e55;min-height:42px;background:#f1f8f6}
+.sectionStrip>span{display:grid;place-items:center;flex:1;min-height:42px;font-size:15px}
 .sectionStrip button+button{border-left:1px solid #a2c9c0}
 .sectionStrip .chosen{background:var(--teal);color:white;font-weight:700}
 .sectionStrip button:active{background:#c4e9de;color:#004f48}

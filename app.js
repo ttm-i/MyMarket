@@ -3,7 +3,7 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {shapes,diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.8.1'
+const VERSION='0.8.2'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -1231,15 +1231,16 @@ function setEditorFields(){
   arrow(next,'Right')+square('unselectShelf','区画を閉じる','X')
  const selector=$('.faceSwitch')
  selector.hidden=!sh.double
- selector.innerHTML=sh.double?sh.faces.map(f=>btn('editpart:'+f.parts[f.reverse?f.parts.length-1:0].id,f.name,null,f===face?'chosen':'','aria-pressed="'+(f===face)+'"')).join(''):''
+ // Use the same walk as Next and swipes, keeping the stored geometry order intact.
+ const tabs=sh.double?[...new Set(shelfPath(sh).map(id=>z.get(id).face))]:[]
+ selector.innerHTML=tabs.map(f=>btn('editpart:'+f.parts[f.reverse?f.parts.length-1:0].id,f.name,null,f===face?'chosen':'','aria-pressed="'+(f===face)+'"')).join('')
  const strip=$('.sectionStrip')
- strip.parentElement.hidden=n===1
  const lengths=face.parts.map((p,i)=>p.end-(face.parts[i-1]?.end||0))
  if(face.reverse)lengths.reverse()
  const scale=44/Math.min(...lengths)
  // WebKit can omit the flex bases from max-content. Include both 1px borders.
  strip.style.width=Math.ceil(scale+2)+'px'
- strip.innerHTML=n===1?'':ordered.map((p,i)=>btn('editpart:'+p.id,String(i+1),null,p===part?'chosen':'',
+ strip.innerHTML=n===1?'<span class="chosen">1</span>':ordered.map((p,i)=>btn('editpart:'+p.id,String(i+1),null,p===part?'chosen':'',
   'aria-pressed="'+(p===part)+'" style="flex:'+lengths[i]+' 0 '+lengths[i]*scale+'px"')).join('')
  centerSection(strip.parentElement)
  $('#zoneTags').value=part.tags
@@ -1280,7 +1281,7 @@ function bindEditorPanel(){
   }
  }
 }
-function chooseEdit(id,zoom=map.targetZoom(),keyboard=false){
+function chooseEdit(id,zoom=map.targetZoom(),keepScroll=false){
  const repeat=id&&editor.id===id
  const panel=$('.sectionEditor')
  if(!repeat){
@@ -1294,7 +1295,7 @@ function chooseEdit(id,zoom=map.targetZoom(),keyboard=false){
   }else{
    if(!editor.panel)snapPanel(1)
    setEditorFields()
-   if(!keyboard)$('.editFields').scrollTop=0
+   if(!keepScroll)$('.editFields').scrollTop=0
   }
   map.setPins({browseIds:id?[id]:[]})
  }
@@ -1304,7 +1305,7 @@ function nextGenre(){
  const next=nextPart()
  if(!next){document.activeElement?.blur();return}
  const typing=document.activeElement?.matches('.editFields input')
- chooseEdit(next,map.targetZoom(),typing)
+ chooseEdit(next,map.targetZoom(),true)
  if(!typing)return
  const field=$('#zoneTags')
  if(document.activeElement!==field&&document.documentElement.classList.contains('keyboard'))field.focus({preventScroll:true})
