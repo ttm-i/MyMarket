@@ -1,3 +1,4 @@
+import {partNumber} from './core.js'
 import {esc,icon} from './ui.js'
 const rad=x=>x*Math.PI/180
 const rotate=([x,y],a)=>[Math.cos(rad(a))*x-Math.sin(rad(a))*y,Math.sin(rad(a))*x+Math.cos(rad(a))*y]
@@ -164,19 +165,29 @@ export function renderMap(el,ctx){
   const labels=[],markers=[]
   for(const {s,areas} of shelves){
    let pending=[]
-   for(const {poly,part,center} of areas){
+   const picked=ctx.edit&&areas.find(a=>a.part.id===ctx.browseIds?.[0])
+   for(const {poly,part,center,face,i} of areas){
     const list=groups.get(part.id)||[],todo=list.filter(i=>i.status==='todo')
     const current=part.id===ctx.highlight,highlight=current||ctx.otherPins?.includes(part.id)
     const focus=!!highlight||list.some(i=>i.id===sess.selected)
     const selected=ctx.candidate===part.id?'candidate':part.id===genreSpot?'genreSelected':focus?'selected':todo.length?'wanted':list.length?'taken':''
-    out+=polygon(poly,'place '+(ctx.browseIds?.includes(part.id)?'browsed ':'')+(shopping&&ctx.filtered?.includes(part.id)&&!sess.selected?'filtered ':'')+(ctx.edit?s.double?'yellow':'green':'')+' '+selected,'data-zone="'+part.id+'"')
+    out+=polygon(poly,'place '+(picked?'onShelf ':'')+(ctx.browseIds?.includes(part.id)?'browsed ':'')+(shopping&&ctx.filtered?.includes(part.id)&&!sess.selected?'filtered ':'')+(ctx.edit?s.double?'yellow':'green':'')+' '+selected,'data-zone="'+part.id+'"')
     if(list.length||highlight)pending.push({part,center,list,focus,current,primary:focus&&ctx.otherPins?.length>1&&part.id===ctx.otherPins[0]})
-    else if(part.tags&&(genre&&part.id!==genreSpot||!browsing&&!mini&&!shopping&&!genre&&(picking?ctx.tags:state.prefs.tags)&&sc*Math.max(...[dist(poly[0],poly[1]),dist(poly[0],poly[3])])>63&&view.zoom>=2&&sc*Math.min(dist(poly[0],poly[1]),dist(poly[0],poly[3]))>=14)){
+    else if(picked&&picked.face===face&&face.parts.length>1){
+     const [x,y]=screen(center)
+     const current=picked.part===part
+     if(current||Math.min(dist(poly[0],poly[1]),dist(poly[0],poly[3]))*sc>17){
+      const label={x,y,name:String(partNumber(face,i)),category:true,number:true,current}
+      if(current)labels.unshift(label)
+      else labels.push(label)
+     }
+    }
+    else if(part.tags&&(genre&&part.id!==genreSpot||(!browsing||ctx.edit)&&!mini&&!shopping&&!genre&&(picking||ctx.edit?ctx.tags:state.prefs.tags)&&sc*Math.max(...[dist(poly[0],poly[1]),dist(poly[0],poly[3])])>63&&view.zoom>=2&&sc*Math.min(dist(poly[0],poly[1]),dist(poly[0],poly[3]))>=14)){
      const a=screen(center)
      labels.push({x:a[0],y:a[1],name:part.tags,category:true,zone:part.id})
     }
    }
-   if(ctx.edit&&!pending.length)labels.push({x:screen([s.x,s.y])[0],y:screen([s.x,s.y])[1],name:String(s.no),category:true})
+   if(ctx.edit&&!picked&&!pending.length)labels.push({x:screen([s.x,s.y])[0],y:screen([s.x,s.y])[1],name:String(s.no),category:true})
    for(const p of pending){
     const pt=screen(p.center)
     const near=markers.find(m=>dist(m.pt,pt)<27&&m.s.id===s.id&&!(m.focus&&p.focus))
@@ -225,7 +236,7 @@ export function renderMap(el,ctx){
     const left=a-width/2,right=a+width/2
     if(b<hh||b+hh>el.clientHeight||occupied.some(([x0,y0,x1,y1])=>left<x1&&right>x0&&b+hh>y0&&b-hh<y1))continue
     occupied.push([left,b-hh,right,b+hh])
-    texts+='<g '+(genre?'data-genre="'+l.zone+'" ':'')+'class="caption '+(l.category?'genre':'')+'"><rect x="'+left+'" y="'+(b-hh)+'" width="'+width+'" height="20" rx="5"/>'+caption(t,a,b+1)+'</g>'
+    texts+='<g '+(genre?'data-genre="'+l.zone+'" ':'')+'class="caption '+(l.current?'sectionNumber':l.number?'partNumber':l.category?'genre':'')+'"><rect x="'+left+'" y="'+(b-hh)+'" width="'+width+'" height="20" rx="5"/>'+caption(t,a,b+1)+'</g>'
     break
    }
   }

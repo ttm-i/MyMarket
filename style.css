@@ -349,3 +349,52 @@ fieldset label{padding:8px}
 .sectionLink{flex-direction:row-reverse;justify-content:space-between;text-align:left;background:#f3f7f6;border-radius:10px;margin:8px 0}
 .noProducts,.longGenre{margin:14px 0 4px;text-align:center;font-size:14px;color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:370px){.tabTitle{padding-left:13px;gap:4px}.browseModes button{padding:3px 6px}.tabTitle h2{font-size:17px}}
+
+/* In-map shelf editing */
+.editorTitle{display:grid;grid-template-columns:1fr auto 1fr;gap:4px;padding:4px 13px;min-height:52px}
+.editorTitle>button{justify-self:start;font-weight:450}
+.editorTitle>div{display:flex;align-items:center;justify-self:end;gap:5px}
+.editorTitle button{padding:0 2px;font-size:15px;min-width:44px}
+.editorTitle h2{font-size:17px;text-align:center}
+.editorTitle [data-act=endedit]{font-weight:700}
+.editorTitle .square svg{width:20px}
+.editHint{display:flex;gap:8px;align-items:center;justify-content:center;padding:16px;font-size:14px;color:var(--muted)}
+.editingShelves .floor .place.green{fill:#dceee3;stroke:#8bb7a2}
+.editingShelves .floor .place.yellow{fill:#f9edcb;stroke:#c8ab67}
+.editingShelves .floor .place.onShelf{fill:#cae9e4;stroke:#46998c;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.editingShelves .floor .place.browsed{fill:#42b7a3;stroke:#00574e;stroke-width:2}
+.caption.sectionNumber rect{fill:#00594f}
+.caption.sectionNumber text{fill:white;font-weight:700}
+.caption.partNumber rect{fill:#f2fffbdf}
+.caption.partNumber text{fill:#136258}
+.sectionEditor .shoppinghead{margin:0 8px 0 10px;gap:2px}
+.sectionEditor .square svg{width:19px;height:19px}
+.sectionEditor .shoppinghead .square:last-child{color:var(--muted);margin-left:5px}
+.sectionEditor .zoneName{flex:1;text-align:center;min-width:0}
+.sectionEditor .zoneName strong{font-size:16px}
+.sectionEditor .zoneName small{font-size:12px;color:var(--muted)}
+.sectionEditor.h1{height:max(95px,40%,min(354px,calc(100% - 340px)))}
+.editFields{padding:6px 18px 9px}
+.faceSwitch:not([hidden]){display:flex;gap:3px;background:#eff4f3;padding:3px;border-radius:11px;margin-bottom:12px}
+.faceSwitch button{font-size:14px;flex:1;min-height:35px;color:#496364;padding:4px}
+.faceSwitch .chosen{background:white;color:var(--teal);border-radius:9px;box-shadow:0 1px 4px #152e3021;font-weight:700}
+.stripWindow{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;position:relative;padding-bottom:8px}
+.sectionStrip{display:flex;min-width:100%;width:max-content;border:1px solid #93bdb6;border-radius:10px;overflow:hidden}
+.sectionStrip button{padding:4px 0;font-size:15px;color:#245e55;min-height:42px;background:#f1f8f6}
+.sectionStrip button+button{border-left:1px solid #a2c9c0}
+.sectionStrip .chosen{background:var(--teal);color:white;font-weight:700}
+.sectionStrip button:active{background:#c4e9de;color:#004f48}
+.genreEntry,.aliasEntry{display:flex;align-items:center;gap:9px;margin-top:8px;font-size:14px;color:#466160}
+.genreEntry label,.aliasEntry span{min-width:58px}
+.editFields input{width:0;min-width:0;flex:1;font-size:16px;color:#162f30;line-height:1.3;min-height:44px;padding:9px 10px;border-radius:11px}
+.genreEntry button{background:var(--teal);color:white;min-width:58px;border-radius:11px;padding:6px;font-size:15px}
+.genreEntry button:active{background:#005c53}
+.editFields .menu{margin-top:13px;border-top:1px solid var(--line);border-bottom:none;font-size:15px;padding:10px 0;color:var(--teal)}
+@media(max-width:360px){.editorTitle{padding-inline:8px}.editorTitle button{font-size:14px}.editFields{padding-inline:12px}.genreEntry,.aliasEntry{gap:6px}.genreEntry button{min-width:50px}.sectionEditor .shoppinghead{margin:0 4px}}
+.keyboard .editingShelves:has(.editFields input:focus) :is(.floors,.maptools,.faceSwitch,.stripWindow,.editFields .menu,.handle){display:none}
+.keyboard .editingShelves:has(.editFields input:focus) #map{bottom:0}
+.keyboard .editingShelves:has(.editFields input:focus) .mapregion{min-height:0}
+.keyboard .editingShelves:has(.editFields input:focus) .sectionEditor{height:169px;max-height:calc(100% - 52px);transition:none}
+.keyboard .editingShelves .editFields:focus-within{padding-block:0 10px}
+.keyboard.short-keyboard-view .editingShelves:has(.editFields input:focus) .editorTitle{display:none}
+.keyboard.short-keyboard-view .editingShelves:has(.editFields input:focus) .sectionEditor{max-height:100%}
