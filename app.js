@@ -3,7 +3,7 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {shapes,diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.9.0'
+const VERSION='0.9.1'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -1328,12 +1328,12 @@ function editShelf(original,initialId){
  const ids=new Set(shelfPath(original))
  const products=live(editor.products).filter(v=>places(v).some(k=>ids.has(k)))
  let sh=clone(original),id=initialId,locs=new Map(products.map(v=>[v.id,places(v)]))
- let tab='size',edge,amount=2,confirmation='',message='',editing
+ let tab='size',edge,amount=2,confirming=false,editing,noticeTimer
  const history=[]
  const head=btn('cancelAdjust','キャンセル')+'<h2 id="adjustTitle" tabindex="-1">区画の調整</h2><div>'+square('undoAdjust','元に戻す','Undo2')+'<button type="submit">適用</button></div>'
  modal('区画の調整','',()=>{
-  if(confirmation)return
-  if(inSheet('[name=pick]:checked'))return toast('選んだ商品を移動するか、選択を解除してください。')
+  if(confirming)return
+  if(inSheet('[name=pick]:checked'))return notify('移動するか、選択を解除してください。',false,true)
   applyShelfForm(sh,id,locs)
  },'#adjustTitle',head)
  const form=sheet.querySelector('form'),body=form.querySelector('.body')
@@ -1341,6 +1341,18 @@ function editShelf(original,initialId){
  form.querySelector('header').className='editorTitle'
  const undo=form.querySelector('[data-act=undoAdjust]')
  const inSheet=sel=>form.querySelector(sel)
+ function clearNotice(){
+  clearTimeout(noticeTimer)
+  inSheet('.adjustMsg')?.remove()
+ }
+ function notify(text,canUndo=false,warning=false){
+  clearNotice()
+  const note=document.createElement('div')
+  note.className='adjustMsg'+(warning?' notice':'')
+  note.innerHTML='<span role="status">'+esc(text)+'</span>'+(canUndo?btn('undoJoin','元に戻す'):'')
+  form.append(note)
+  noticeTimer=setTimeout(()=>note.remove(),canUndo?5000:3200)
+ }
  function record(){
   history.push(clone({sh,id,locs,edge,tab}))
   if(history.length>100)history.shift()
@@ -1355,7 +1367,7 @@ function editShelf(original,initialId){
  }
  function selectPart(key){
   if(!shelfPath(sh).includes(key))return
-  id=key;edge=undefined;amount=2;message='';confirmation=''
+  id=key;edge=undefined;amount=2
   draw()
  }
  function move(rows,from,to){
@@ -1370,10 +1382,19 @@ function editShelf(original,initialId){
   bar.style.width=Math.ceil(scale+2)+'px'
   bar.innerHTML=parts.map((p,i)=>{
    const count=products.filter(v=>locs.get(v.id).includes(p.id)).length
-   return '<button type="button" data-act="part:'+p.id+'" aria-pressed="'+(p.id===id)+'" class="'+(p.id===id?'chosen':'')+
+   const mark=tab==='size'&&i===edge?' activeEdge':''
+   return '<button type="button" data-act="part:'+p.id+'" aria-pressed="'+(p.id===id)+'" class="'+(p.id===id?'chosen':'')+mark+
     '" style="flex:'+widths[i]+' 0 '+widths[i]*scale+'px">'+(i+1)+'<small>'+count+'品</small></button>'
   }).join('')
-  centerSection(bar.parentElement)
+  const win=bar.parentElement
+  centerSection(win)
+  // Keep the chosen boundary in view even when a wide section fills the strip.
+  const mark=bar.querySelector('.activeEdge')
+  if(mark){
+   const x=mark.offsetLeft+mark.offsetWidth
+   const pad=Math.min(46,win.clientWidth/3)
+   win.scrollLeft=Math.max(x-win.clientWidth+pad,Math.min(win.scrollLeft,x-pad))
+  }
  }
  function divisionControls(face,i){
   const limit=Math.floor(sectionWidths(face)[i]*100+1e-8)
@@ -1399,17 +1420,21 @@ function editShelf(original,initialId){
    (sh.corners?info('角の棚は接続形状を維持します。'):input('長さ','h',sh.h,'type="number" min="5" max="1500" step="any" required'))+'</details>'
  }
  function productView(parts,i,here){
-  if(!here.length)return info('この区画に登録された商品はありません。')
   const extras=here.filter(v=>locs.get(v.id)[0]!==id)
   const dest=parts[i+1]||parts[i-1]
-  return (dest?'<div class="moveLine"><label>移動先<select name="destination">'+parts.map((p,j)=>p.id===id?'':'<option value="'+p.id+'" '+(p===dest?'selected':'')+'>区画 '+(j+1)+'　'+esc(p.tags)+'</option>').join('')+'</select></label>'+
-   btn('moveItems','移動','ArrowRight','primary','disabled')+'</div><div class="adjustLine"><b>区画 '+(i+1)+' の商品</b>'+btn('pickAll','すべて選択',null,'small')+'</div>':info('区画を分割すると、商品を移動できます。'))+
-   '<div class="moveRows">'+here.map(v=>'<label class="option">'+(dest?'<input type="checkbox" name="pick" value="'+v.id+'">':'')+'<span class="grow">'+esc(v.name)+'</span>'+(locs.get(v.id)[0]===id?'':'<small>サブ</small>')+'</label>').join('')+'</div>'+
-   (extras.length?btn('removeextras:'+id,'この区画のサブを一括解除（'+extras.length+'品）',null,'danger wide'):'')
+  const options=dest?parts.map((p,j)=>p.id===id?'':'<option value="'+p.id+'" '+(p===dest?'selected':'')+'>区画 '+(j+1)+'　'+esc(p.tags)+'</option>').join(''):'<option>移動先なし</option>'
+  const enabled=here.length&&dest
+  const rows=here.map(v=>'<label class="option">'+(dest?'<input type="checkbox" name="pick" value="'+v.id+'">':'')+'<span class="grow">'+esc(v.name)+'</span>'+(locs.get(v.id)[0]===id?'':'<small>サブ</small>')+'</label>').join('')
+  return '<div class="moveLine"><label>移動先<select name="destination" '+(enabled?'':'disabled')+'>'+options+'</select></label>'+
+   btn('moveItems','移動','ArrowRight','primary','disabled')+'</div>'+
+   '<div class="adjustLine pickHeading"><b>区画 '+(i+1)+' の商品</b>'+btn('pickAll','すべて選択',null,'small',enabled?'':'disabled')+'</div>'+
+   '<div class="moveRows">'+(!here.length?info('この区画に登録された商品はありません。'):dest?'':info('区画を分割すると、商品を移動できます。'))+rows+
+   (extras.length?btn('removeextras:'+id,'この区画のサブを一括解除（'+extras.length+'品）',null,'danger wide'):'')+'</div>'
  }
  function draw(){
   const {face,parts,i,here,pair}=context()
-  inSheet('.notice')?.remove()
+  const scroll=inSheet('.adjustWork')?.scrollTop||0
+  clearNotice()
   editing=null;undo.disabled=!history.length
   const tabs=[...new Set(shelfPath(sh).map(key=>sh.faces.find(f=>idIn(f.parts,key))))]
   const title=sh.f+'F　棚'+String(sh.no).padStart(2,'0')+(sh.double?'　'+face.name:'')
@@ -1417,11 +1442,13 @@ function editShelf(original,initialId){
   body.innerHTML='<div class="adjustTop"><div id="diagram">'+diagram(sh,id)+'</div><div><small>'+esc(title)+'</small><h2>区画 '+(i+1)+' / '+parts.length+'</h2><span>'+esc(parts[i].tags||'ジャンル未登録')+'</span></div></div>'+
    switcher+'<div class="stripWindow"><div class="sectionStrip"></div></div>'+
    '<div class="segments adjustTabs">'+btn('sizeMode','分割・幅',null,tab==='size'?'chosen':'','aria-pressed="'+(tab==='size')+'"')+btn('moveMode','商品を移動（'+here.length+'）',null,tab==='move'?'chosen':'','aria-pressed="'+(tab==='move')+'"')+'</div>'+
-   (message?'<div class="adjustMsg" role="status">'+esc(message)+'</div>':'')+
-   (tab==='move'?productView(parts,i,here):resizeView(face,parts,i,pair))+
-   info('「適用」でマップに戻り、「完了」で保存します。')
+   (tab==='move'?productView(parts,i,here):'<div class="adjustWork">'+resizeView(face,parts,i,pair)+info('「適用」でマップに戻り、「完了」で保存します。')+'</div>')
   partBar(face,parts)
-  if(tab==='size'){syncAmount();if(pair)syncBoundary(pair)}
+  if(tab==='size'){
+   syncAmount()
+   if(pair)syncBoundary(pair)
+   inSheet('.adjustWork').scrollTop=scroll
+  }
   sheet.scrollTop=0
  }
  function syncAmount(){
@@ -1444,6 +1471,7 @@ function editShelf(original,initialId){
   inSheet('[data-act=widen]').disabled=pair.ratio>=1-pair.min-1e-8
  }
  function changeWidth(ratio,drag=false){
+  clearNotice()
   const {face,parts,i,pair}=context()
   if(!pair||Math.abs(pair.ratio-ratio)<1e-10)return
   if(!drag||editing!=='boundary')record()
@@ -1457,7 +1485,7 @@ function editShelf(original,initialId){
  }
  function syncPick(){
   const n=form.querySelectorAll('[name=pick]:checked').length
-  inSheet('.notice')?.remove()
+  clearNotice()
   const move=inSheet('[data-act=moveItems]')
   move.disabled=!n;move.lastChild.textContent=n?n+'品を移動':'移動'
   move.setAttribute('aria-label',move.textContent)
@@ -1467,6 +1495,7 @@ function editShelf(original,initialId){
  }
  form.oninput=e=>{
   const el=e.target
+  clearNotice()
   if(el.name==='pieces')syncAmount()
   if(el.name==='boundary')changeWidth(el.valueAsNumber,true)
   if(el.name==='pick')syncPick()
@@ -1484,21 +1513,25 @@ function editShelf(original,initialId){
   }
  }
  form.onchange=()=>{editing=null}
- function confirm(kind,title,text,action){
-  confirmation=kind
+ function confirmRemoval(names){
+  clearNotice()
+  confirming=true
   const box=document.createElement('div')
   box.className='adjustConfirm'
-  box.innerHTML='<b>'+esc(title)+'</b>'+info(text)+'<div class="adjustLine">'+btn('backAdjust','戻る')+btn('confirmAdjust',action,null,'primary')+'</div>'
-  body.before(box);body.hidden=true
-  inSheet('[type=submit]').disabled=true
-  undo.disabled=true
-  sheet.scrollTop=0
+  box.innerHTML='<section role="alertdialog" aria-modal="true" aria-labelledby="removalTitle"><b id="removalTitle">サブの売り場を解除しますか？</b>'+
+   info(names.join('、')+' のメインの売り場と商品は残ります。')+
+   '<div class="adjustLine">'+btn('backAdjust','キャンセル')+btn('confirmAdjust','解除する',null,'danger')+'</div></section>'
+  form.append(box)
+  form.querySelector('header').inert=true
+  body.inert=true
+  inSheet('[data-act=backAdjust]').focus({preventScroll:true})
  }
  function dismiss(){
   inSheet('.adjustConfirm').remove()
-  body.hidden=false;confirmation=''
-  inSheet('[type=submit]').disabled=false
-  undo.disabled=!history.length
+  confirming=false
+  form.querySelector('header').inert=false
+  body.inert=false
+  inSheet('[data-act^="removeextras:"]')?.focus({preventScroll:true})
  }
  form.onclick=e=>{
   const button=e.target.closest('[data-act]')
@@ -1506,55 +1539,50 @@ function editShelf(original,initialId){
   e.stopPropagation()
   const [cmd,key]=button.dataset.act.split(':')
   const {face,parts,i,here,pair}=context()
-  if(cmd==='cancelAdjust'){close();return}
   if(cmd==='backAdjust'){dismiss();return}
   if(cmd==='confirmAdjust'){
-   const kind=confirmation
    dismiss()
-   if(kind==='join'){
-    record()
-    const old=joinSections(face,edge,id)
-    if(!old){history.pop();return toast('ジャンルと別名の長さを確認してください')}
-    move(products,old,id)
-    edge=undefined;amount=2;message='商品とジャンルをまとめました。'
-   }else if(kind==='remove'){
-    record()
-    move(here.filter(v=>locs.get(v.id)[0]!==id),id,'')
-    message='この区画のサブ登録を解除しました。'
-   }
-   draw();return
+   record()
+   move(here.filter(v=>locs.get(v.id)[0]!==id),id,'')
+   draw();notify('この区画のサブ登録を解除しました。');return
   }
-  if(cmd==='undoAdjust'){
+  if(confirming)return
+  if(cmd==='cancelAdjust'){close();return}
+  if(cmd==='undoAdjust'||cmd==='undoJoin'){
    const old=history.pop()
    if(old){
     sh=old.sh;id=old.id;locs=old.locs;edge=old.edge;tab=old.tab
-    amount=2;message='ひとつ前に戻しました。';draw()
+    amount=2;draw();notify('ひとつ前に戻しました。')
    }
    return
   }
   if(cmd==='part'||cmd==='zone'){selectPart(key);return}
-  if(cmd==='sizeMode'||cmd==='moveMode'){tab=cmd==='sizeMode'?'size':'move';message='';draw();return}
-  if(cmd==='edge'){edge=Number(key);message='';draw();return}
+  if(cmd==='sizeMode'||cmd==='moveMode'){tab=cmd==='sizeMode'?'size':'move';draw();return}
+  if(cmd==='edge'){edge=Number(key);draw();return}
   if(cmd==='narrow'||cmd==='widen'||cmd==='halves'){
    changeWidth(cmd==='halves' ? .5 : pair.ratio+(cmd==='widen' ? .01 : -.01));return
   }
   if(cmd==='more'||cmd==='fewer'){
+   clearNotice()
    const el=inSheet('[name=pieces]')
    el.value=Math.max(2,Math.min(Number(el.max),amount+(cmd==='more'?1:-1)))
    syncAmount();return
   }
   if(cmd==='divide'){
    record()
-   if(!splitSection(face,id,amount)){history.pop();return toast('分割数を確認してください')}
+   if(!splitSection(face,id,amount)){history.pop();return notify('分割数を確認してください',false,true)}
    edge=i
-   message=amount+'等分しました。'+(here.length?'元の'+here.length+'品は区画 '+(i+1)+' にあります。':'')
-   amount=2;draw();return
+   const message=amount+'等分しました。'+(here.length?'元の'+here.length+'品は区画 '+(i+1)+' にあります。':'')
+   amount=2;draw();notify(message);return
   }
-  if(cmd==='join'){
-   const count=products.filter(v=>locs.get(v.id).some(loc=>loc===pair.first.id||loc===pair.second.id)).length
-   confirm('join','区画 '+(edge+1)+' と '+(edge+2)+' を統合しますか？',
-    count+'品と両区画のジャンル・別名をまとめます。重複する売り場は1か所になります。','統合する')
-   return
+  if(cmd==='join'&&pair){
+   const message='区画 '+(edge+1)+' と '+(edge+2)+' を統合しました'
+   record()
+   const old=joinSections(face,edge,id)
+   if(!old){history.pop();undo.disabled=!history.length;return notify('ジャンルと別名の長さを確認してください',false,true)}
+   move(products,old,id)
+   edge=undefined;amount=2
+   draw();notify(message,true);return
   }
   if(cmd==='pickAll'){
    const all=form.querySelectorAll('[name=pick]'),on=Array.from(all).some(el=>!el.checked)
@@ -1566,12 +1594,11 @@ function editShelf(original,initialId){
    if(!picked.size||!idIn(parts,to)||id===to)return
    record()
    move(here.filter(v=>picked.has(v.id)),id,to)
-   message=picked.size+'品を区画 '+(parts.findIndex(p=>p.id===to)+1)+' に移動しました。'
-   draw();return
+   draw();notify(picked.size+'品を区画 '+(parts.findIndex(p=>p.id===to)+1)+' に移動しました。');return
   }
   if(cmd==='removeextras'){
    const names=here.filter(v=>locs.get(v.id)[0]!==id).map(v=>v.name)
-   confirm('remove','サブの売り場を解除しますか？',names.join('、')+' のメインの売り場と商品は残ります。','解除する')
+   confirmRemoval(names)
   }
  }
  draw()
@@ -2045,6 +2072,8 @@ async function init(){
  })
  sheet.addEventListener('close',showUpdate)
  sheet.addEventListener('cancel',e=>{
+  const back=sheet.querySelector('.adjustConfirm [data-act=backAdjust]')
+  if(back){e.preventDefault();back.click();return}
   if(detailReturn&&!picker){e.preventDefault();resumeDetail()}
  })
  window.addEventListener('pagehide',()=>persist())
