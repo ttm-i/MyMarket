@@ -507,3 +507,32 @@ dialog:has(>.adjust){height:90dvh;overflow:hidden}
 .keyboard .adjust .body :is(.adjustTop,.faceSwitch,.stripWindow,.adjustTabs){display:none}
 .keyboard .adjust .body{padding-block:4px}
 .keyboard .adjust .adjustWork{scroll-padding-bottom:24px}
+
+/* Shopping and genre lookup share one draggable panel. */
+.guideTabs{display:flex;gap:16px;flex:none;align-items:stretch;margin-right:auto}
+.guideTabs button{position:relative;white-space:nowrap;color:var(--muted);font-size:15px;min-height:44px;padding:0 1px;touch-action:none}
+.guideTabs button[aria-pressed=true]{color:var(--teal);font-weight:700}
+.guideTabs button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 0 0;height:3px;border-radius:4px;background:var(--teal)}
+.guideSubject{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:14px;color:var(--muted);margin:0 9px}
+.guidePanel .search{margin:8px 18px 4px;flex:none;gap:7px}
+.guidePanel .search input{min-height:40px}
+.guidePanel.h0:not(.dragging) :is(.search,.scroll){display:none}
+.guidePanel .hint{margin:14px 0}
+.genreRow{display:flex;align-items:center;border-bottom:1px solid var(--line);gap:8px;min-height:49px}
+.genreRow button{font-weight:500;font-size:16px;padding:9px 1px}
+.genreRow button:first-child{flex:1;min-width:0;text-align:left;color:inherit;min-height:48px;align-self:stretch}
+.genreRow .grow{overflow-wrap:anywhere}
+.genreRow small{color:var(--muted);font-size:13px;white-space:nowrap}
+.genreRow.chosen{background:var(--pale);box-shadow:-20px 0 var(--pale),20px 0 var(--pale)}
+.genreRow.chosen .grow{font-weight:700;color:#005d55}
+.genreRow .nextSpot{font-size:14px;gap:2px;white-space:nowrap;font-weight:650}
+.floor .genreRelated{fill:#b9e9dc;stroke:#258e80;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.floor .genreSelected{fill:var(--teal);stroke:#005f55}
+.keyboard .mapPage:has(.guidePanel #guideQuery:focus) :is(.tripTitle,progress,.success,.floors,.mapregion,.handle){display:none}
+.keyboard .guidePanel:has(#guideQuery:focus){height:100%;transition:none}
+@media(max-width:360px){
+ .guideTabs{gap:10px}
+ .guideTabs button{font-size:14px}
+ .guidePanel .search{margin-inline:13px}
+ .genreRow .nextSpot{font-size:13px}
+}

@@ -133,7 +133,15 @@ export function renderMap(el,ctx){
   const fitted=fitLocations(points,el.clientWidth,el.clientHeight,baseScale())
   if(fitted)Object.assign(view,fitted)
  }
- let sc,origin,transform,frame,rot=0,flight,target,genreSpot,markerCenters=[]
+ let sc,origin,transform,frame,rot=0,flight,target,markerCenters=[]
+ let genreSpot=genreReadout&&ctx.genreSpot,related=new Set(ctx.related)
+ function readGenre(){
+  const area=genreSpot&&areas.find(a=>a.part.id===genreSpot)
+  if(!genreReadout)return
+  genreReadout.textContent=area?area.part.tags||'ジャンル未登録':''
+  genreReadout.scrollTop=0
+ }
+ readGenre()
  // Resizing the list should reveal more or less of the same map at the
  // same scale. Full view explicitly fits the newly available space.
  function holdScale(){
@@ -145,8 +153,9 @@ export function renderMap(el,ctx){
  function clearGenre(){
   if(!genreSpot)return
   genreSpot=null
-  genreReadout.textContent=''
-  el.querySelector('.genreSelected')?.classList.remove('genreSelected')
+  related.clear()
+  ctx.onGenre?.('')
+  readGenre();draw()
  }
  const screen=p=>shifted(rotate([(p[0]-view.center[0])*sc,(p[1]-view.center[1])*sc],rot),origin)
  const world=p=>shifted(rotate([(p[0]-origin[0])/sc,(p[1]-origin[1])/sc],-rot),view.center)
@@ -170,7 +179,7 @@ export function renderMap(el,ctx){
     const list=groups.get(part.id)||[],todo=list.filter(i=>i.status==='todo')
     const current=part.id===ctx.highlight,highlight=current||ctx.otherPins?.includes(part.id)
     const focus=!!highlight||list.some(i=>i.id===sess.selected)
-    const selected=ctx.candidate===part.id?'candidate':part.id===genreSpot?'genreSelected':focus?'selected':todo.length?'wanted':list.length?'taken':''
+    const selected=ctx.candidate===part.id?'candidate':part.id===genreSpot?'genreSelected':related.has(part.id)?'genreRelated':focus?'selected':todo.length?'wanted':list.length?'taken':''
     out+=polygon(poly,'place '+(picked?'onShelf ':'')+(ctx.browseIds?.includes(part.id)?'browsed ':'')+(shopping&&ctx.filtered?.includes(part.id)&&!sess.selected?'filtered ':'')+(ctx.edit?s.double?'yellow':'green':'')+' '+selected,'data-zone="'+part.id+'"')
     if(list.length||highlight)pending.push({part,center,list,focus,current,primary:focus&&ctx.otherPins?.length>1&&part.id===ctx.otherPins[0]})
     else if(picked&&picked.face===face&&face.parts.length>1){
@@ -225,6 +234,10 @@ export function renderMap(el,ctx){
    }
   }
   let texts=''
+  if(genreSpot){
+   const a=screen(areas.find(a=>a.part.id===genreSpot)?.center||view.center)
+   occupied.push([a[0]-12,a[1]-12,a[0]+12,a[1]+12])
+  }
   if(shopping)labels.sort((a,b)=>Number(b.focus)-Number(a.focus))
   for(const l of labels){
    if(!l.name||l.x<0||l.x>el.clientWidth||l.y<0||l.y>el.clientHeight)continue
@@ -270,13 +283,13 @@ export function renderMap(el,ctx){
   if(!area)return
   const repeat=id===genreSpot
   genreSpot=id
-  genreReadout.textContent=area.part.tags||'ジャンル未登録'
-  genreReadout.scrollTop=0
+  related=new Set(ctx.onGenre?.(id))
+  readGenre()
   fly(id,repeat?Math.min(16,zoom*1.6):zoom,true)
  }
  function zoom(k,center=origin,old=center){
   stopFlight()
-  clearGenre()
+  if(!ctx.keepGenre)clearGenre()
   if(mini){overview=false;manual=true}
   const before=world(old)
   view.zoom=Math.max(1,Math.min(16,view.zoom*k))
@@ -314,7 +327,8 @@ export function renderMap(el,ctx){
   if(!pointers.has(e.pointerId))return
   const pt=coords(e),old=pointers.get(e.pointerId)
   if(tap&&dist(tap.pt,pt)<5)return
-  clearGenre();tap=null;pointers.set(e.pointerId,pt)
+  if(!ctx.keepGenre)clearGenre()
+  tap=null;pointers.set(e.pointerId,pt)
   if(mini&&pointers.size===1&&!el.classList.contains('pannable')&&!el.closest('.viewLocations'))return
   if(mini)overview=false
   if(pointers.size===1){view.center=shifted(view.center,rotate([(old[0]-pt[0])/sc,(old[1]-pt[1])/sc],-rot));clamp();draw()}

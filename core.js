@@ -91,6 +91,27 @@ export function update(rows,record){
  if(prev)Object.assign(prev,revision({...prev,...record}))
  else rows.push(revision(record))
 }
+// One entry per genre, one stop per physical section. Aliases help search
+// but never merge two different genres or modify the underlying shelf data.
+export function genreIndex(shelves){
+ const groups=new Map()
+ for(const sh of [...shelves].sort((a,b)=>a.f-b.f||a.no-b.no)){
+  for(const face of sh.faces)for(const part of sectionOrder(face)){
+   const seen=new Set()
+   for(const name of split(part.tags)){
+    const key=norm(name)
+    if(!key||seen.has(key))continue
+    seen.add(key)
+    if(!groups.has(key))groups.set(key,{name,ids:[],floors:new Set(),terms:new Set([key])})
+    const g=groups.get(key)
+    g.ids.push(part.id);g.floors.add(sh.f)
+    for(const alias of split(part.aliases))g.terms.add(norm(alias))
+   }
+  }
+ }
+ const compare=new Intl.Collator('ja',{numeric:true}).compare
+ return Array.from(groups.values()).sort((a,b)=>compare(a.name,b.name))
+}
 export function zones(state){
  const map=new Map()
  for(const s of state.shelves)for(const face of s.faces)
@@ -193,6 +214,7 @@ export function validate(file,expected){
  ['fixed','smooth','step'].includes(p.rotation)&&num(p.offset)&&[0,1,2].includes(b.panel)&&num(b.floor)&&
  (b.sortedDone===undefined||array(b.sortedDone,id))&&(b.sortedSkip===undefined||array(b.sortedSkip,id))&&
  (b.genre===undefined||typeof b.genre==='boolean')&&(b.spot===undefined||idOrBlank(b.spot))&&
+ (b.guide===undefined||obj(b.guide)&&typeof b.guide.open==='boolean'&&str(b.guide.query)&&str(b.guide.name)&&idOrBlank(b.guide.zone)&&num(b.guide.scroll))&&
  idOrBlank(b.selected)&&num(b.scroll)&&obj(b.views)&&Object.entries(b.views).every(([k,v])=>/^\d+$/.test(k)&&point(v.center)&&(v.fitWidth===undefined||num(v.fitWidth)&&num(v.fitHeight)&&v.fitHeight>0)&&num(v.zoom)&&v.zoom>=1&&v.zoom<=16)&&
  str(d.draft)&&[d.dirty,d.since,d.exported].every(x=>Number.isSafeInteger(x)&&x>=0))
  }
