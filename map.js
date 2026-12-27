@@ -111,10 +111,10 @@ function separatePins(markers,spacing,width,height){
 }
 export function renderMap(el,ctx){
  const {state,floor,groups,choose,onSave}=ctx
- const sess=state.session,shopping=ctx.mode==='shopping',genre=ctx.mode==='genre'
+ const sess=state.session,browsing=!!ctx.browseIds,shopping=ctx.mode==='shopping'||ctx.mode==='list',genre=ctx.mode==='genre'
  const mini=ctx.mode==='preview',picking=ctx.mode==='picker',isolated=mini||picking
- const genreReadout=genre?document.createElement('div'):null
- if(genre){
+ const genreReadout=genre&&!browsing?document.createElement('div'):null
+ if(genreReadout){
   genreReadout.className='genreReadout'
   genreReadout.setAttribute('role','status')
   el.after(genreReadout)
@@ -169,9 +169,9 @@ export function renderMap(el,ctx){
     const current=part.id===ctx.highlight,highlight=current||ctx.otherPins?.includes(part.id)
     const focus=!!highlight||list.some(i=>i.id===sess.selected)
     const selected=ctx.candidate===part.id?'candidate':part.id===genreSpot?'genreSelected':focus?'selected':todo.length?'wanted':list.length?'taken':''
-    out+=polygon(poly,'place '+(shopping&&ctx.filtered?.includes(part.id)&&!sess.selected?'filtered ':'')+(ctx.edit?s.double?'yellow':'green':'')+' '+selected,'data-zone="'+part.id+'"')
+    out+=polygon(poly,'place '+(ctx.browseIds?.includes(part.id)?'browsed ':'')+(shopping&&ctx.filtered?.includes(part.id)&&!sess.selected?'filtered ':'')+(ctx.edit?s.double?'yellow':'green':'')+' '+selected,'data-zone="'+part.id+'"')
     if(list.length||highlight)pending.push({part,center,list,focus,current,primary:focus&&ctx.otherPins?.length>1&&part.id===ctx.otherPins[0]})
-    else if(part.tags&&(genre&&part.id!==genreSpot||!mini&&!shopping&&!genre&&(picking?ctx.tags:state.prefs.tags)&&sc*Math.max(...[dist(poly[0],poly[1]),dist(poly[0],poly[3])])>63&&view.zoom>=2&&sc*Math.min(dist(poly[0],poly[1]),dist(poly[0],poly[3]))>=14)){
+    else if(part.tags&&(genre&&part.id!==genreSpot||!browsing&&!mini&&!shopping&&!genre&&(picking?ctx.tags:state.prefs.tags)&&sc*Math.max(...[dist(poly[0],poly[1]),dist(poly[0],poly[3])])>63&&view.zoom>=2&&sc*Math.min(dist(poly[0],poly[1]),dist(poly[0],poly[3]))>=14)){
      const a=screen(center)
      labels.push({x:a[0],y:a[1],name:part.tags,category:true,zone:part.id})
     }
@@ -316,7 +316,8 @@ export function renderMap(el,ctx){
  el.onpointerup=el.onpointercancel=e=>{
   pointers.delete(e.pointerId)
   if(tap&&e.type==='pointerup'){
-   if(genre){
+   if(browsing)choose(tap.marker?tap.marker.split(','):tap.zone?[tap.zone]:[],tap.zoom)
+   else if(genre){
     if(tap.zone)inspectGenre(tap.zone,tap.zoom)
     else clearGenre()
    }else if(tap.marker)choose(tap.marker.split(','),tap.zoom)
@@ -342,6 +343,7 @@ export function renderMap(el,ctx){
   adjust:k=>{
    // Keep the inspected shelf and its full name together during button zooms.
    const next=(target??view.zoom)*k
+   if(ctx.browseIds?.length&&next>1)return fly(ctx.browseIds[0],Math.min(16,next),false)
    if(genreSpot&&next>1)return fly(genreSpot,Math.min(16,next),false)
    stopFlight();clearGenre()
    if(!k){manual=false;overview=false;delete view.fitWidth;delete view.fitHeight;view.zoom=1;view.center=[...mid];draw()}

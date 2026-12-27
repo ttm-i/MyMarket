@@ -325,3 +325,27 @@ fieldset label{padding:8px}
 .locationEditor .currentPin circle:last-of-type{fill:#004f47}
 .locationEditor .place.selected,.miniMap .place.selected{fill:#96d4c7;stroke-width:1.5;vector-effect:non-scaling-stroke}
 @media(max-width:360px){.locationEditor header button{font-size:14px}.locationEditor header h2{font-size:15px}.locationCard .floors button{font-size:12px}}
+
+/* Primary tabs and the shelf browser */
+.tabTitle{padding:4px 10px 4px 20px;min-height:52px;gap:8px}
+.tabTitle h2{white-space:nowrap}
+.tabTitle>.small{min-width:44px;padding:0 6px;font-size:15px}
+.browseModes{margin:0 0 0 auto;gap:1px;padding:3px}
+.browseModes button{font-size:13px;min-height:33px;white-space:nowrap;padding:3px 10px;flex:auto}
+.floor .place.browsed{fill:#93dacb;stroke:#00675d;stroke-width:2;vector-effect:non-scaling-stroke}
+.zonePanel .shoppinghead{gap:0;margin:0 8px;padding-left:8px}
+.zonePanel .shoppinghead .square:first-child{margin-left:-9px}
+.zonePanel .shoppinghead .square:last-child{color:var(--muted)}
+.zonePanel .square svg{width:19px;height:19px}
+.zoneName{flex:1;min-width:0;line-height:1.35}
+.zoneName strong,.zoneName small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.zoneName small{font-size:12px}
+.zonePanel .scroll{margin-top:1px}
+.zoneRow{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+.zoneProduct{flex:1;min-width:0;text-align:left;justify-content:flex-start;color:inherit;overflow-wrap:anywhere;font-size:17px;font-weight:500;padding:9px 0;min-height:50px}
+.zoneRow .square{margin-right:-5px}
+.zoneRow .square:disabled{opacity:1;background:var(--pale);border:6px solid white}
+.registerHere,.sectionLink{width:100%;font-size:15px;min-height:48px;overflow-wrap:anywhere}
+.sectionLink{flex-direction:row-reverse;justify-content:space-between;text-align:left;background:#f3f7f6;border-radius:10px;margin:8px 0}
+.noProducts,.longGenre{margin:14px 0 4px;text-align:center;font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+@media(max-width:370px){.tabTitle{padding-left:13px;gap:4px}.browseModes button{padding:3px 6px}.tabTitle h2{font-size:17px}}
