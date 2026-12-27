@@ -91,6 +91,25 @@ export function update(rows,record){
  if(prev)Object.assign(prev,revision({...prev,...record}))
  else rows.push(revision(record))
 }
+// The shopping row keeps its own quantity, units, memo and check state.
+// A secondary placement never promotes itself ahead of the existing main.
+export function registerSection(state,row,zone,existing){
+ const {list,products}=state
+ const p=existing||{id:uid(),name:row.name,unit:row.unit,ruby:'',aka:'',loc:''}
+ if(list.some(i=>i!==row&&same(i,{pid:p.id,name:p.name})))return
+ const original={pid:row.pid,name:row.name}
+ const before=existing&&clone(existing),ids=places(p)
+ const added=!ids.includes(zone)
+ if(added)update(products,{...withPlaces(p,[...ids,zone]),lost:''})
+ const current=existing||products[products.length-1]
+ row.pid=current.id;row.name=current.name
+ return {id:current.id,rev:current.rev,added,undo(){
+  Object.assign(row,original)
+  if(!added)return
+  const index=products.indexOf(current)
+  if(index>=0)products.splice(index,1,...(before?[before]:[]))
+ }}
+}
 // One entry per genre, one stop per physical section. Aliases help search
 // but never merge two different genres or modify the underlying shelf data.
 export function genreIndex(shelves){

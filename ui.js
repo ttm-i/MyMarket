@@ -25,11 +25,11 @@ export function modal(title,content,fn,focus,header){
 }
 export function close(){sheet.disposeMap?.();sheet.close();sheet.innerHTML=''}
 let timer
-export function toast(t){
+export function toast(t,duration=2800){
  const node=$('#toast'); if(sheet.open){let msg=sheet.querySelector('.notice');if(!msg){msg=document.createElement('p');msg.className='notice';sheet.querySelector('header').after(msg)}msg.textContent=t;sheet.scrollTop=0;return}
  ;document.body.append(node)
  node.textContent=t;node.classList.add('visible');clearTimeout(timer)
- timer=setTimeout(()=>node.classList.remove('visible'),2800)
+ timer=setTimeout(()=>node.classList.remove('visible'),duration)
 }
 export function confirmAction(title,text,label,fn){
  modal(title,info(text)+submit(label),()=>{close();fn()})

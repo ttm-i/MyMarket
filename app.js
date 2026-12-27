@@ -1,9 +1,9 @@
-import {genreIndex,exactMatches,duplicateOf,places,withPlaces,sectionOrder,sectionWidths,splitSection,sectionPair,resizePair,joinSections,uid,initial,clone,norm,terms,match,live,item,same,finish,update,split,revision,zones,apply,plan,inspectList,pack,validate} from './core.js'
+import {registerSection,genreIndex,exactMatches,duplicateOf,places,withPlaces,sectionOrder,sectionWidths,splitSection,sectionPair,resizePair,joinSections,uid,initial,clone,norm,terms,match,live,item,same,finish,update,split,revision,zones,apply,plan,inspectList,pack,validate} from './core.js'
 import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {shapes,diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.10.0'
+const VERSION='0.11.0'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -835,6 +835,81 @@ function showAllRows(){
 let genres=[]
 const newGuide=()=>({open:false,query:'',scroll:0,name:'',zone:''})
 const inGuide=()=>!!(s.shop&&session().genre&&session().guide?.open)
+// Only the highlighted section is a destination. Other matches for the
+// same genre are hints, including when a genre spans more than one floor.
+function lookingFor(){
+ const b=session(),i=getItem(b.selected)
+ return active()&&s.shop&&b.genre&&i&&!zoneOf(i)?i:null
+}
+function destination(){
+ const b=session(),a=z.get(b.guide?.zone)
+ return lookingFor()&&a?.s.f===b.floor?a:null
+}
+function tripHeader(){
+ const i=lookingFor()
+ if(!i)return '<header class="tripTitle"><h2>買い物中　残り'+pending()+'品</h2>'+btn('finish','終了',null,'small')+'</header>'
+ const a=destination()
+ return '<header class="tripTitle finding">'+square('cancelFind','場所の登録をやめる','X')+
+  '<div class="grow"><h2 class="guideSubject">'+esc(i.name)+'</h2><small aria-live="polite">'+esc(a?.where||'区画を選んでください')+'</small></div>'+
+  btn('saveHere','ここに登録',null,'primary',a?'':'disabled')+'</header>'
+}
+function syncDestination(){
+ const button=$('.finding [data-act=saveHere]')
+ if(!button)return
+ const a=destination()
+ button.disabled=!a
+ $('.finding small').textContent=a?.where||'区画を選んでください'
+}
+function saveHere(){
+ const i=lookingFor(),a=destination()
+ if(!i||!a)return
+ const linked=product(i.pid),hits=exactMatches(s.products,i.name)
+ // A linked product with no shelf already has a known identity.
+ if(linked)return assignHere(i,a,linked)
+ if(!hits.length)return assignHere(i,a)
+ const sameName=hits.some(p=>norm(p.name)===norm(i.name))
+ if(hits.length===1&&sameName&&!hits[0].loc)return assignHere(i,a,hits[0])
+ const choices=hits.map(p=>{
+  const here=places(p).includes(a.part.id)
+  const label=here?'この商品を使う':p.loc?'サブの売り場に追加':'ここに登録'
+  return '<div class="placeChoice" tabindex="-1">'+details(p.name,here?'この区画に登録済み':p.loc?'メインの売り場はそのまま残ります':'場所未登録')+
+   btn('linkHere:'+p.id,label,null,'line wide')+'</div>'
+ }).join('')
+ modal('登録する商品を確認',choices+(!sameName?btn('newHere','「'+i.name+'」を別商品として登録',null,'wide'):'')+
+  btn('close','キャンセル',null,'wide'),null,'.placeChoice')
+}
+function assignHere(i,a,p){
+ if(!i||!a||i!==lookingFor()||a!==destination())return
+ const b=session(),zone=a.part.id
+ const previous={guide:clone(b.guide),scroll:b.scroll,panel:b.panel}
+ const change=registerSection(s,i,zone,p)
+ if(!change)return toast('リストに同じ商品があります')
+ const {id,rev}=change
+ close()
+ delete b.guide
+ b.genre=false;b.spot=zone;b.selected=i.id
+ if(!b.panel)b.panel=1
+ if(p?.loc&&floorAt(p.loc)!==b.floor)expanded.add(floorAt(p.loc))
+ mapHint={id:zone,zoom:Math.max(1.6,Math.min(4,map.targetZoom())),animate:false}
+ render()
+ const rows=$('#shoppingRows')
+ rows.querySelector('.current')?.scrollIntoView({block:'nearest'})
+ b.scroll=Math.max(0,rows.scrollTop)
+ persist(1)
+ toast(change.added?'売り場を登録しました':'登録済みの商品を使いました',5000)
+ const note=$('#toast'),undo=document.createElement('button')
+ undo.type='button';undo.textContent='元に戻す'
+ note.append(undo)
+ undo.onclick=()=>{
+  // Only reverse this operation, never replace the user's whole list.
+  if(!note.classList.contains('visible')||!active()||session()!==b||getItem(i.id)!==i||i.pid!==id||product(id)?.rev!==rev)return
+  change.undo()
+  Object.assign(b,{genre:true,guide:previous.guide,selected:i.id,spot:'',panel:previous.panel,scroll:previous.scroll})
+  mapHint={id:zone,zoom:map.targetZoom(),animate:false}
+  refresh(1)
+  toast('登録前に戻しました')
+ }
+}
 function guideTabs(){
  const open=inGuide()
  return '<div class="guideTabs">'+btn('listPanel','買い物リスト',null,'','aria-pressed="'+!open+'"')+
@@ -870,11 +945,10 @@ function guideRows(){
  }).join('')||info('該当するジャンルがありません')
 }
 function guidePanel(){
- const g=session().guide,i=getItem(session().selected)
- const subject=i&&!zoneOf(i)?'<span class="guideSubject">'+esc(i.name)+'</span>':''
+ const g=session().guide
  return '<div class="panel guidePanel h'+session().panel+'"><div class="panelGrip">'+
   '<button class="handle" aria-label="一覧の高さを変更" data-act="panel"><i></i></button>'+
-  '<div class="shoppinghead">'+guideTabs()+subject+'</div></div>'+
+  '<div class="shoppinghead">'+guideTabs()+'</div></div>'+
   (genres.length?'<label class="search">'+icon('Search',18)+'<input type="search" maxlength="300" id="guideQuery" autocomplete="off" enterkeyhint="search" placeholder="ジャンル名・別名で検索" value="'+esc(g.query)+'"></label>':'')+
   '<div class="scroll" id="guideRows">'+guideRows()+'</div></div>'
 }
@@ -918,6 +992,7 @@ function selectedGenre(g){
 function genreFromMap(id){
  const b=session(),g=b.guide??=newGuide()
  g.zone=id||''
+ syncDestination()
  const group=selectedGenre(g)||genres.find(t=>t.ids.includes(g.zone))
  g.name=group?.name||''
  if(inGuide()){
@@ -988,10 +1063,10 @@ function filterMarker(ids,zoom){
 function shopMode(genre,i){
  showAllRows()
  const b=session()
- if(!genre)delete b.guide
+ if(!genre||i&&i.id!==b.selected)delete b.guide
  b.genre=genre;b.selected=i?.id||'';b.spot=''
  refresh()
- if(genre&&!s.shelves.some(sh=>sh.f===b.floor&&sh.faces.some(f=>f.parts.some(p=>p.tags)))){
+ if(genre&&!i&&!s.shelves.some(sh=>sh.f===b.floor&&sh.faces.some(f=>f.parts.some(p=>p.tags)))){
   toast('この階にはまだジャンルが登録されていません')
  }
 }
@@ -1166,7 +1241,7 @@ function bindGrip(){
 function mapPage(){
  if(picker)return pickerPage()
  const shopping=active(),b=session(),total=s.list.filter(i=>i.status!=='skip').length
- const title=shopping?'<header class="tripTitle"><h2>買い物中　残り'+pending()+'品</h2>'+btn('finish','終了',null,'small')+'</header>'+
+ const title=shopping?tripHeader()+
  '<progress value="'+(total-pending())+'" max="'+(total||1)+'"></progress>':
  editor?editorTitle():tabTitle('マップ',(s.shop?browseModes():'')+
  (s.prefs.edit&&s.shop?btn('editmap','編集',null,'small'):''))
@@ -1981,6 +2056,10 @@ function act(action){
   b.sortedDone=s.list.filter(i=>i.status==='done').map(i=>i.id)
   b.sortedSkip=s.list.filter(i=>i.status==='skip').map(i=>i.id)
   b.scroll=0;refresh();toast('取得済みと見送りを下に移動しました');break
+ case 'cancelFind':shopMode(false);break
+ case 'saveHere':saveHere();break
+ case 'linkHere':if(p&&sheet.open)assignHere(lookingFor(),destination(),p);break
+ case 'newHere':if(sheet.open)assignHere(lookingFor(),destination());break
  case 'genrePanel':switchGuide(true);break
  case 'listPanel':switchGuide(false);break
  case 'findGenre':case 'nextSpot':findGenre(+id,k==='nextSpot');break
@@ -2068,7 +2147,7 @@ function act(action){
  case 'points':modal('復元ポイント',points.length?points.map((pt,l)=>row('point:'+l,pt.label,'History',date(pt.date))).join(''):info('読み込み前の状態を最新3回分保存します。'));break
  case 'point':reviewFile(validate(pack('backup',points[id].state),'backup'));break
  case 'erasehistory':confirmAction('購入履歴をすべて削除','よく買う商品の集計も消えます。商品と買い物リストは残ります。','すべて削除',()=>{s.history=[];refresh(1)});break
- case 'help':modal('MyMarket の使い方',info('店舗ファイルを読み込み、マップの棚をタップして商品を登録します。場所が不明なものもリストに追加できます。')+info('マップではリスト・ジャンル・なしを切り替えられます。棚を選び、見出しを左右になぞると隣の区画へ移動します。商品名で編集、＋でリストに追加。「編集」で区画を選ぶと、ジャンルを入力し「次へ」で続けて登録できます。「区画・商品の調整」で分割や移動を行い、最後に「完了」でまとめて保存します。')+info('同じ読みの候補が出たら選んで追加。上矢印なら入力したまま追加します。買い物中は「ほか○か所」で売り場を順に移動します。二重丸がメインの売り場です。')+info('リストの行をタップすると数量やメモを編集し、陳列場所を確認できます。左にスワイプして「削除」を押すとリストから外せます。')+info('「商品情報を変更」から陳列場所を編集できます。追加先を選び「ここに追加」、登録済みの丸をタップするとメインの変更や解除ができます。「完了」で商品に戻り、保存すると反映されます。')+info('買い物中は商品名で棚を表示し、再タップで拡大。数字をタップするとその場所の未取得商品に絞り込み、同じ数字を再タップすると拡大します。「全件表示」で戻ります。チェックで取得済み、… から見送りや数量変更ができます。')+info('見出しを上下にドラッグするとリストの高さが変わります。上下矢印で取得済みと見送りを下へ移動できます。場所未登録の商品はジャンル表示に切り替わります。区画をタップするとジャンル名を表示し、同じ区画をもう一度タップすると拡大します。')+info('買い物中は「ジャンル一覧」で全階のジャンル名・別名を検索できます。名前をタップすると売り場を表示し、同名の売り場は「次へ」で順に確認できます。「買い物リスト」でリストに戻り、場所を登録済みの商品をタップすると数字の表示に戻ります。')+info('家族へはリストの共有ボタンから送信。復旧用の全体バックアップは別に保管してください。')+info('起動状態　'+(navigator.serviceWorker?.controller?'オフライン対応中':'初回準備中または未対応')+' ／ 端末内データ読込済み')+btn('reload','再読み込み','RefreshCw','wide'));break
+ case 'help':modal('MyMarket の使い方',info('店舗ファイルを読み込み、マップの棚をタップして商品を登録します。場所が不明なものもリストに追加できます。')+info('マップではリスト・ジャンル・なしを切り替えられます。棚を選び、見出しを左右になぞると隣の区画へ移動します。商品名で編集、＋でリストに追加。「編集」で区画を選ぶと、ジャンルを入力し「次へ」で続けて登録できます。「区画・商品の調整」で分割や移動を行い、最後に「完了」でまとめて保存します。')+info('同じ読みの候補が出たら選んで追加。上矢印なら入力したまま追加します。買い物中は「ほか○か所」で売り場を順に移動します。二重丸がメインの売り場です。')+info('リストの行をタップすると数量やメモを編集し、陳列場所を確認できます。左にスワイプして「削除」を押すとリストから外せます。')+info('「商品情報を変更」から陳列場所を編集できます。追加先を選び「ここに追加」、登録済みの丸をタップするとメインの変更や解除ができます。「完了」で商品に戻り、保存すると反映されます。')+info('買い物中は商品名で棚を表示し、再タップで拡大。数字をタップするとその場所の未取得商品に絞り込み、同じ数字を再タップすると拡大します。「全件表示」で戻ります。チェックで取得済み、… から見送りや数量変更ができます。')+info('見出しを上下にドラッグするとリストの高さが変わります。上下矢印で取得済みと見送りを下へ移動できます。場所未登録の商品はジャンル表示に切り替わります。区画をタップするとジャンル名を表示し、同じ区画をもう一度タップすると拡大します。')+info('買い物中は「ジャンル一覧」で全階のジャンル名・別名を検索できます。名前をタップすると売り場を表示し、同名の売り場は「次へ」で順に確認できます。「買い物リスト」でリストに戻り、場所を登録済みの商品をタップすると数字の表示に戻ります。')+info('場所未登録の商品名をタップし、地図かジャンル一覧で区画を選ぶと「ここに登録」で売り場が保存されます。購入のチェックは別に行います。左上の×で登録せずに戻れます。')+info('家族へはリストの共有ボタンから送信。復旧用の全体バックアップは別に保管してください。')+info('起動状態　'+(navigator.serviceWorker?.controller?'オフライン対応中':'初回準備中または未対応')+' ／ 端末内データ読込済み')+btn('reload','再読み込み','RefreshCw','wide'));break
  case 'reload':location.reload();break
  case 'checkupdate':checkUpdate();break
  case 'update':confirmAction('最新版に更新','リストを保存してからアプリを再読み込みします。','再読み込みして更新',applyUpdate);break
@@ -2203,7 +2282,12 @@ async function init(){
  window.visualViewport?.addEventListener('scroll',fitKeyboard)
  s=await load()
  tab=session().active?'shopping':'list'
- if(active()&&getItem(session().selected))expanded.add(zoneOf(getItem(session().selected))?.s.f)
+ // Build the location index before resolving a resumed selection.
+ if(active()&&getItem(session().selected)){
+  z=zones(s)
+  const area=zoneOf(getItem(session().selected))
+  if(area)expanded.add(area.s.f)
+ }
  s.prefs.rotation='fixed'
  render()
  document.addEventListener('visibilitychange',()=>{if(document.hidden)persist();else checkUpdate(false)})

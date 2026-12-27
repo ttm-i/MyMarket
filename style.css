@@ -513,7 +513,16 @@ dialog:has(>.adjust){height:90dvh;overflow:hidden}
 .guideTabs button{position:relative;white-space:nowrap;color:var(--muted);font-size:15px;min-height:44px;padding:0 1px;touch-action:none}
 .guideTabs button[aria-pressed=true]{color:var(--teal);font-weight:700}
 .guideTabs button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 0 0;height:3px;border-radius:4px;background:var(--teal)}
-.guideSubject{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:14px;color:var(--muted);margin:0 9px}
+.tripTitle.finding{padding:6px 14px 6px 4px;gap:5px}
+.finding .guideSubject,.finding small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block}
+.finding .guideSubject{font-size:17px;line-height:23px}
+.finding small{font-size:12px;line-height:18px;color:var(--muted)}
+.finding .primary{flex:none;font-size:15px;min-height:44px;padding:6px 13px}
+.placeChoice{padding:12px 0 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.placeChoice .grow{display:block;font-weight:650}
+.placeChoice small{display:block;font-weight:400;font-size:14px;color:var(--muted);margin-top:5px}
+#toast:has(button){padding-block:3px}
+#toast button{min-height:42px}
 .guidePanel .search{margin:8px 18px 4px;flex:none;gap:7px}
 .guidePanel .search input{min-height:40px}
 .guidePanel.h0:not(.dragging) :is(.search,.scroll){display:none}
