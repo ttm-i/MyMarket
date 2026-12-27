@@ -27,6 +27,56 @@ export function withPlaces(p,ids){
  return {...p,loc,extraLocs}
 }
 export const partNumber=(face,i)=>face.reverse?face.parts.length-i:i+1
+// Positions in storage always increase along the shelf. Controls use the
+// customer's numbering direction, including faces numbered from the bottom.
+export const sectionOrder=face=>face.reverse?[...face.parts].reverse():face.parts
+export function sectionWidths(face){
+ const w=face.parts.map((p,i)=>p.end-(face.parts[i-1]?.end||0))
+ return face.reverse?w.reverse():w
+}
+export function splitSection(face,id,count){
+ const i=face.parts.findIndex(p=>p.id===id)
+ if(i<0||!Number.isInteger(count)||count<2||count>100)return false
+ const part=face.parts[i],start=face.parts[i-1]?.end||0,end=part.end
+ const step=(end-start)/count
+ if(step<.01-1e-10)return false
+ const pieces=Array.from({length:count},(_,j)=>({
+  ...(j===(face.reverse?count-1:0)?part:{id:uid(),tags:'',aliases:''}),
+  end:j===count-1?end:start+step*(j+1)
+ }))
+ face.parts.splice(i,1,...pieces)
+ return true
+}
+// k is the zero-based index of the first of two neighbours in display order.
+export function sectionPair(face,k){
+ const i=face.reverse?face.parts.length-2-k:k
+ const [lo,hi]=face.parts.slice(i,i+2)
+ if(!Number.isInteger(k)||i<0||!hi)return null
+ const start=face.parts[i-1]?.end||0,span=hi.end-start
+ const fraction=(lo.end-start)/span
+ const ratio=face.reverse?1-fraction:fraction
+ const min=Math.min(.01/span,ratio,1-ratio)
+ return {i,start,span,ratio,min,first:face.reverse?hi:lo,second:face.reverse?lo:hi}
+}
+export function resizePair(face,k,ratio){
+ const pair=sectionPair(face,k)
+ if(!pair||!Number.isFinite(ratio))return
+ const {i,start,span,min}=pair
+ const r=Math.max(min,Math.min(1-min,ratio))
+ const end=start+span*(face.reverse?1-r:r)
+ if(end>start&&end<face.parts[i+1].end)face.parts[i].end=end
+}
+export function joinSections(face,k,keep){
+ const pair=sectionPair(face,k)
+ if(!pair)return
+ const {i,first,second}=pair
+ if(keep!==first.id&&keep!==second.id)return
+ const combined=key=>[...new Set([...split(first[key]),...split(second[key])])].join('、')
+ const tags=combined('tags'),aliases=combined('aliases')
+ if(tags.length>8192||aliases.length>8192)return
+ face.parts.splice(i,2,{...(keep===first.id?first:second),end:face.parts[i+1].end,tags,aliases})
+ return keep===first.id?second.id:first.id
+}
 export const same=(a,b)=>!!(a.pid&&a.pid===b.pid)||norm(a.name)===norm(b.name)
 export const item=(name,p)=>({id:uid(),pid:p?.id||'',name:p?.name||name,qty:'',unit:p?.unit||'',memo:'',status:'todo'})
 export const initial=()=>({shop:null,shelves:[],products:[],sets:[],list:[],history:[],

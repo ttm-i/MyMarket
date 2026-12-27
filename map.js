@@ -43,8 +43,12 @@ export function diagram(s,highlight){
  const all=shapes(s),xs=all.flatMap(a=>a.poly.map(p=>p[0])),ys=all.flatMap(a=>a.poly.map(p=>p[1]))
  const l=Math.min(...xs),u=Math.min(...ys),w=Math.max(...xs)-l,h=Math.max(...ys)-u
  const size=Math.max(w,h)*.066
- return '<svg class="detail" viewBox="'+[l-size,u-size,w+2*size,h+2*size].join(' ')+'">'+all.map(({poly,part,center},i)=>
- polygon(poly,'place '+(part.id===highlight?'selected':''),'data-act="zone:'+part.id+'"')+'<g transform="'+at(center)+' scale('+size/12+')">'+caption(i+1)+'</g>').join('')+'</svg>'
+ const showNumber=poly=>poly.every(([x,y],i)=>{
+  const [u,v]=poly[(i+1)%4]
+  return Math.hypot(u-x,v-y)>size*1.18
+ })
+ return '<svg class="detail" viewBox="'+[l-size,u-size,w+2*size,h+2*size].join(' ')+'">'+all.map(({poly,part,center,face,i})=>
+ polygon(poly,'place '+(part.id===highlight?'selected':''),'data-act="zone:'+part.id+'"')+(!showNumber(poly)?'':'<g transform="'+at(center)+' scale('+size/12+')">'+caption(partNumber(face,i))+'</g>')).join('')+'</svg>'
 }
 let angle=0,instance=null,listening=false
 export function stopRotation(){angle=0;instance=null}
