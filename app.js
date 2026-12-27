@@ -3,7 +3,7 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {shapes,diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.8.0'
+const VERSION='0.8.1'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -1202,14 +1202,18 @@ function editorPanel(){
  return '<section class="panel sectionEditor h'+editor.panel+'" aria-label="区画の編集">'+
   '<div class="panelGrip"><button type="button" class="handle" data-act="panel" aria-label="高さを変更"><i></i></button><div class="shoppinghead"></div></div>'+
   '<div class="scroll editFields"><div class="faceSwitch"></div><div class="stripWindow"><div class="sectionStrip"></div></div>'+
-  '<div class="genreEntry"><label for="zoneTags">ジャンル</label><input id="zoneTags" name="tags" maxlength="300" autocomplete="off" list="knownTags" enterkeyhint="next" placeholder="複数は「、」で区切る">'+
-  btn('nextGenre','次へ')+'</div><datalist id="knownTags"></datalist>'+
+  '<div class="genreEntry"><label for="zoneTags">ジャンル</label><input id="zoneTags" name="tags" maxlength="300" autocomplete="off" enterkeyhint="next" placeholder="複数は「、」で区切る">'+
+  btn('nextGenre','次へ')+'</div>'+
   '<label class="aliasEntry"><span>別名</span><input id="zoneAliases" name="aliases" autocomplete="off" maxlength="300" enterkeyhint="done" placeholder="検索用・任意"></label>'+
   row('shelfTools','区画・商品の調整','SlidersHorizontal')+'</div></section>'
 }
 function nextPart(){
  const a=z.get(editor.id)
  return a&&neighbours(a)[1]
+}
+function centerSection(win){
+ const el=win.querySelector('.chosen')
+ if(el&&win.clientWidth)win.scrollLeft=el.offsetLeft-(win.clientWidth-el.clientWidth)/2
 }
 function setEditorFields(){
  const {s:sh,face,part}=z.get(editor.id)
@@ -1233,15 +1237,13 @@ function setEditorFields(){
  const lengths=face.parts.map((p,i)=>p.end-(face.parts[i-1]?.end||0))
  if(face.reverse)lengths.reverse()
  const scale=44/Math.min(...lengths)
+ // WebKit can omit the flex bases from max-content. Include both 1px borders.
+ strip.style.width=Math.ceil(scale+2)+'px'
  strip.innerHTML=n===1?'':ordered.map((p,i)=>btn('editpart:'+p.id,String(i+1),null,p===part?'chosen':'',
   'aria-pressed="'+(p===part)+'" style="flex:'+lengths[i]+' 0 '+lengths[i]*scale+'px"')).join('')
- if(n>1){
-  const el=strip.querySelector('.chosen'),win=strip.parentElement
-  win.scrollLeft=el.offsetLeft-(win.clientWidth-el.clientWidth)/2
- }
+ centerSection(strip.parentElement)
  $('#zoneTags').value=part.tags
  $('#zoneAliases').value=part.aliases
- $('#knownTags').innerHTML=[...new Set([...z.values()].flatMap(a=>split(a.part.tags)))].map(t=>'<option value="'+esc(t)+'"></option>').join('')
  $('[data-act=nextGenre]').textContent=next?'次へ':'終了'
  $('[data-act=nextGenre]').setAttribute('aria-label',next?'次の区画に入力':'入力を終了')
  $('#zoneTags').enterKeyHint=next?'next':'done'
@@ -1251,9 +1253,11 @@ function setEditorFields(){
 function bindEditorPanel(){
  if(!editor.id)return
  setEditorFields()
+ // The selection may change while the keyboard hides the strip.
+ new ResizeObserver(([entry])=>centerSection(entry.target)).observe($('.stripWindow'))
  bindGrip()
- // Keep the field in place until the tap reaches the button on mobile.
- $('.sectionEditor').addEventListener('pointerdown',e=>{
+ // Cancel the focus change on mousedown. Canceling pointerdown can suppress WebKit’s click.
+ $('.sectionEditor').addEventListener('mousedown',e=>{
   if(e.target.closest('[data-act=nextGenre],[data-act^="editpart:"]')&&document.activeElement?.matches('.editFields input'))e.preventDefault()
  })
 
@@ -1299,10 +1303,12 @@ function chooseEdit(id,zoom=map.targetZoom(),keyboard=false){
 function nextGenre(){
  const next=nextPart()
  if(!next){document.activeElement?.blur();return}
- chooseEdit(next,map.targetZoom(),true)
+ const typing=document.activeElement?.matches('.editFields input')
+ chooseEdit(next,map.targetZoom(),typing)
+ if(!typing)return
  const field=$('#zoneTags')
- field.focus({preventScroll:true})
- field.select()
+ if(document.activeElement!==field&&document.documentElement.classList.contains('keyboard'))field.focus({preventScroll:true})
+ if(document.activeElement===field)field.setSelectionRange(0,field.value.length)
 }
 function applyShelfForm(sh,id){
  const changed=live(editor.products).filter(v=>positionsOnDraft(v).some((loc,k)=>loc!==places(v)[k]))
