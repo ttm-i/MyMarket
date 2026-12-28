@@ -114,11 +114,14 @@ export function renderMap(el,ctx){
  const {state,floor,groups,choose,onSave}=ctx
  const sess=state.session,browsing=!!ctx.browseIds,shopping=ctx.mode==='shopping'||ctx.mode==='list',genre=ctx.mode==='genre'
  const mini=ctx.mode==='preview',picking=ctx.mode==='picker',isolated=mini||picking
- const genreReadout=genre&&!browsing?document.createElement('div'):null
- if(genreReadout){
+ const bubble=genre&&!browsing?document.createElement('div'):null
+ const genreReadout=bubble&&document.createElement('div')
+ if(bubble){
+  bubble.className='genreBubble'
   genreReadout.className='genreReadout'
   genreReadout.setAttribute('role','status')
-  el.after(genreReadout)
+  bubble.append(genreReadout)
+  el.after(bubble)
  }
  const xs=floor.outline.map(p=>p[0]),ys=floor.outline.map(p=>p[1])
  const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y
@@ -140,6 +143,25 @@ export function renderMap(el,ctx){
   if(!genreReadout)return
   genreReadout.textContent=area?area.part.tags||'ジャンル未登録':''
   genreReadout.scrollTop=0
+  bubble.querySelector('button')?.remove()
+  if(area&&ctx.genreItem){
+   const button=document.createElement('button')
+   button.type='button'
+   button.dataset.act='saveHere'
+   button.setAttribute('aria-label',ctx.genreItem+'をこの区画に登録')
+   button.innerHTML='<span>'+esc(ctx.genreItem)+'</span>を登録'+icon('Plus',17)
+   // A map tap may create the button underneath the finger on pointerup.
+   // Both WebKit and Chromium can then retarget the synthesized click to it.
+   // Accept a fresh press or a non-pointer activation (keyboard/VoiceOver).
+   let pressed=false
+   button.onpointerdown=e=>{pressed=e.isPrimary&&e.button===0}
+   button.onpointercancel=()=>{pressed=false}
+   button.onclick=e=>{
+    if(e.detail&&!pressed)e.stopPropagation()
+    pressed=false
+   }
+   bubble.append(button)
+  }
  }
  readGenre()
  // Resizing the list should reveal more or less of the same map at the
@@ -364,7 +386,7 @@ export function renderMap(el,ctx){
  return {focus,fly,holdScale,targetZoom:()=>target??view.zoom,
   redraw:()=>{if(!pointers.size)draw()},
   setPins:(options)=>{Object.assign(ctx,options);draw()},
-  destroy:()=>{stopFlight();cancelAnimationFrame(frame);observer.disconnect();genreReadout?.remove()},
+  destroy:()=>{stopFlight();cancelAnimationFrame(frame);observer.disconnect();bubble?.remove()},
   adjust:k=>{
    // Keep the inspected shelf and its full name together during button zooms.
    const next=(target??view.zoom)*k

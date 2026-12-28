@@ -3,7 +3,7 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {shapes,diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.11.0'
+const VERSION='0.11.1'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -846,19 +846,7 @@ function destination(){
  return lookingFor()&&a?.s.f===b.floor?a:null
 }
 function tripHeader(){
- const i=lookingFor()
- if(!i)return '<header class="tripTitle"><h2>買い物中　残り'+pending()+'品</h2>'+btn('finish','終了',null,'small')+'</header>'
- const a=destination()
- return '<header class="tripTitle finding">'+square('cancelFind','場所の登録をやめる','X')+
-  '<div class="grow"><h2 class="guideSubject">'+esc(i.name)+'</h2><small aria-live="polite">'+esc(a?.where||'区画を選んでください')+'</small></div>'+
-  btn('saveHere','ここに登録',null,'primary',a?'':'disabled')+'</header>'
-}
-function syncDestination(){
- const button=$('.finding [data-act=saveHere]')
- if(!button)return
- const a=destination()
- button.disabled=!a
- $('.finding small').textContent=a?.where||'区画を選んでください'
+ return '<header class="tripTitle"><h2>買い物中　残り'+pending()+'品</h2>'+btn('finish','終了',null,'small')+'</header>'
 }
 function saveHere(){
  const i=lookingFor(),a=destination()
@@ -945,10 +933,11 @@ function guideRows(){
  }).join('')||info('該当するジャンルがありません')
 }
 function guidePanel(){
- const g=session().guide
+ const g=session().guide,i=lookingFor()
+ const subject=i?'<span class="guideSubject">'+esc(i.name)+'</span>':''
  return '<div class="panel guidePanel h'+session().panel+'"><div class="panelGrip">'+
   '<button class="handle" aria-label="一覧の高さを変更" data-act="panel"><i></i></button>'+
-  '<div class="shoppinghead">'+guideTabs()+'</div></div>'+
+  '<div class="shoppinghead">'+guideTabs()+subject+'</div></div>'+
   (genres.length?'<label class="search">'+icon('Search',18)+'<input type="search" maxlength="300" id="guideQuery" autocomplete="off" enterkeyhint="search" placeholder="ジャンル名・別名で検索" value="'+esc(g.query)+'"></label>':'')+
   '<div class="scroll" id="guideRows">'+guideRows()+'</div></div>'
 }
@@ -992,7 +981,6 @@ function selectedGenre(g){
 function genreFromMap(id){
  const b=session(),g=b.guide??=newGuide()
  g.zone=id||''
- syncDestination()
  const group=selectedGenre(g)||genres.find(t=>t.ids.includes(g.zone))
  g.name=group?.name||''
  if(inGuide()){
@@ -1271,7 +1259,7 @@ function bindMap(){
   browseIds:editor?(editor.id?[editor.id]:[]):explore?browse.ids:null,
   choose:explore?inspectZone:editor?([id],zoom)=>chooseEdit(id,zoom):filterMarker,
   onSave:explore||editor?()=>{}:saveView,
-  keepGenre:!!guide?.open,genreSpot:guide?.zone,related:guide?selectedGenre(guide)?.ids:[],onGenre:genreFromMap,
+  genreItem:lookingFor()?.name,keepGenre:!!guide?.open,genreSpot:guide?.zone,related:guide?selectedGenre(guide)?.ids:[],onGenre:genreFromMap,
   filtered:active()?shelfFilter?.locations:null,
   highlight:selected&&places(product(selected.pid)).includes(session().spot)?session().spot:null,
   otherPins:places(product(selected?.pid))})
@@ -2056,7 +2044,6 @@ function act(action){
   b.sortedDone=s.list.filter(i=>i.status==='done').map(i=>i.id)
   b.sortedSkip=s.list.filter(i=>i.status==='skip').map(i=>i.id)
   b.scroll=0;refresh();toast('取得済みと見送りを下に移動しました');break
- case 'cancelFind':shopMode(false);break
  case 'saveHere':saveHere();break
  case 'linkHere':if(p&&sheet.open)assignHere(lookingFor(),destination(),p);break
  case 'newHere':if(sheet.open)assignHere(lookingFor(),destination());break
@@ -2147,7 +2134,7 @@ function act(action){
  case 'points':modal('復元ポイント',points.length?points.map((pt,l)=>row('point:'+l,pt.label,'History',date(pt.date))).join(''):info('読み込み前の状態を最新3回分保存します。'));break
  case 'point':reviewFile(validate(pack('backup',points[id].state),'backup'));break
  case 'erasehistory':confirmAction('購入履歴をすべて削除','よく買う商品の集計も消えます。商品と買い物リストは残ります。','すべて削除',()=>{s.history=[];refresh(1)});break
- case 'help':modal('MyMarket の使い方',info('店舗ファイルを読み込み、マップの棚をタップして商品を登録します。場所が不明なものもリストに追加できます。')+info('マップではリスト・ジャンル・なしを切り替えられます。棚を選び、見出しを左右になぞると隣の区画へ移動します。商品名で編集、＋でリストに追加。「編集」で区画を選ぶと、ジャンルを入力し「次へ」で続けて登録できます。「区画・商品の調整」で分割や移動を行い、最後に「完了」でまとめて保存します。')+info('同じ読みの候補が出たら選んで追加。上矢印なら入力したまま追加します。買い物中は「ほか○か所」で売り場を順に移動します。二重丸がメインの売り場です。')+info('リストの行をタップすると数量やメモを編集し、陳列場所を確認できます。左にスワイプして「削除」を押すとリストから外せます。')+info('「商品情報を変更」から陳列場所を編集できます。追加先を選び「ここに追加」、登録済みの丸をタップするとメインの変更や解除ができます。「完了」で商品に戻り、保存すると反映されます。')+info('買い物中は商品名で棚を表示し、再タップで拡大。数字をタップするとその場所の未取得商品に絞り込み、同じ数字を再タップすると拡大します。「全件表示」で戻ります。チェックで取得済み、… から見送りや数量変更ができます。')+info('見出しを上下にドラッグするとリストの高さが変わります。上下矢印で取得済みと見送りを下へ移動できます。場所未登録の商品はジャンル表示に切り替わります。区画をタップするとジャンル名を表示し、同じ区画をもう一度タップすると拡大します。')+info('買い物中は「ジャンル一覧」で全階のジャンル名・別名を検索できます。名前をタップすると売り場を表示し、同名の売り場は「次へ」で順に確認できます。「買い物リスト」でリストに戻り、場所を登録済みの商品をタップすると数字の表示に戻ります。')+info('場所未登録の商品名をタップし、地図かジャンル一覧で区画を選ぶと「ここに登録」で売り場が保存されます。購入のチェックは別に行います。左上の×で登録せずに戻れます。')+info('家族へはリストの共有ボタンから送信。復旧用の全体バックアップは別に保管してください。')+info('起動状態　'+(navigator.serviceWorker?.controller?'オフライン対応中':'初回準備中または未対応')+' ／ 端末内データ読込済み')+btn('reload','再読み込み','RefreshCw','wide'));break
+ case 'help':modal('MyMarket の使い方',info('店舗ファイルを読み込み、マップの棚をタップして商品を登録します。場所が不明なものもリストに追加できます。')+info('マップではリスト・ジャンル・なしを切り替えられます。棚を選び、見出しを左右になぞると隣の区画へ移動します。商品名で編集、＋でリストに追加。「編集」で区画を選ぶと、ジャンルを入力し「次へ」で続けて登録できます。「区画・商品の調整」で分割や移動を行い、最後に「完了」でまとめて保存します。')+info('同じ読みの候補が出たら選んで追加。上矢印なら入力したまま追加します。買い物中は「ほか○か所」で売り場を順に移動します。二重丸がメインの売り場です。')+info('リストの行をタップすると数量やメモを編集し、陳列場所を確認できます。左にスワイプして「削除」を押すとリストから外せます。')+info('「商品情報を変更」から陳列場所を編集できます。追加先を選び「ここに追加」、登録済みの丸をタップするとメインの変更や解除ができます。「完了」で商品に戻り、保存すると反映されます。')+info('買い物中は商品名で棚を表示し、再タップで拡大。数字をタップするとその場所の未取得商品に絞り込み、同じ数字を再タップすると拡大します。「全件表示」で戻ります。チェックで取得済み、… から見送りや数量変更ができます。')+info('見出しを上下にドラッグするとリストの高さが変わります。上下矢印で取得済みと見送りを下へ移動できます。場所未登録の商品はジャンル表示に切り替わります。区画をタップするとジャンル名を表示し、同じ区画をもう一度タップすると拡大します。')+info('買い物中は「ジャンル一覧」で全階のジャンル名・別名を検索できます。名前をタップすると売り場を表示し、同名の売り場は「次へ」で順に確認できます。「買い物リスト」でリストに戻り、場所を登録済みの商品をタップすると数字の表示に戻ります。')+info('場所未登録の商品名をタップして区画を選ぶと、ジャンル名の下に登録ボタンが表示されます。売り場を覚えておきたいときだけ押してください。登録せずに商品のチェックもできます。地図の余白をタップすると区画選択を解除します。')+info('家族へはリストの共有ボタンから送信。復旧用の全体バックアップは別に保管してください。')+info('起動状態　'+(navigator.serviceWorker?.controller?'オフライン対応中':'初回準備中または未対応')+' ／ 端末内データ読込済み')+btn('reload','再読み込み','RefreshCw','wide'));break
  case 'reload':location.reload();break
  case 'checkupdate':checkUpdate();break
  case 'update':confirmAction('最新版に更新','リストを保存してからアプリを再読み込みします。','再読み込みして更新',applyUpdate);break
