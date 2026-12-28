@@ -114,7 +114,7 @@ export function renderMap(el,ctx){
  const {state,floor,groups,choose,onSave}=ctx
  const sess=state.session,browsing=!!ctx.browseIds,shopping=ctx.mode==='shopping'||ctx.mode==='list',genre=ctx.mode==='genre'
  const mini=ctx.mode==='preview',picking=ctx.mode==='picker',isolated=mini||picking
- const bubble=genre&&!browsing?document.createElement('div'):null
+ const bubble=genre?document.createElement('div'):null
  const genreReadout=bubble&&document.createElement('div')
  if(bubble){
   bubble.className='genreBubble'
@@ -141,7 +141,7 @@ export function renderMap(el,ctx){
  function readGenre(){
   const area=genreSpot&&areas.find(a=>a.part.id===genreSpot)
   if(!genreReadout)return
-  genreReadout.textContent=area?area.part.tags||'ジャンル未登録':''
+  genreReadout.textContent=area?(genreSpot===ctx.genreSpot&&ctx.genreName)||area.part.tags||'ジャンル未登録':''
   genreReadout.scrollTop=0
   bubble.querySelector('button')?.remove()
   if(area&&ctx.genreItem){
@@ -173,7 +173,7 @@ export function renderMap(el,ctx){
   }
  }
  function clearGenre(){
-  if(!genreReadout||!genreSpot)return
+  if(browsing||!genreReadout||!genreSpot)return
   genreSpot=null
   related.clear()
   ctx.onGenre?.('')
@@ -182,6 +182,74 @@ export function renderMap(el,ctx){
  const screen=p=>shifted(rotate([(p[0]-view.center[0])*sc,(p[1]-view.center[1])*sc],rot),origin)
  const world=p=>shifted(rotate([(p[0]-origin[0])/sc,(p[1]-origin[1])/sc],-rot),view.center)
  const pointers=new Map()
+ // Choose labels for the whole floor, independent of the camera center.
+ // A drag only translates their anchors. During a pinch, wait until release to add detail.
+ const broad=genre?(floor.areaLabels||[]).map(([x,y,name],i)=>({key:'a'+i,center:[x,y],name})):[]
+ const fine=genre?areas.filter(a=>a.part.tags).map(({part,center})=>{
+  const chars=[...part.tags]
+  return {key:'p'+part.id,zone:part.id,center,name:chars.length>14?chars.slice(0,13).join('')+'…':part.tags}
+ }):[]
+ const levels=[1,1.5,2.1,3,4.2,6,8.5,12,16]
+ let band=-1,layout='',visible=[],added=new Map()
+ function layoutGenres(){
+  if(pointers.size&&band>=0&&view.zoom>=levels[band]*.94)return
+  const initial=band<0
+  if(initial)band=0
+  while(view.zoom>=levels[band+1])band++
+  while(band>0&&view.zoom<levels[band]*.94)band--
+  const base=sc/view.zoom,key=[band,base.toFixed(5),rot].join('/')
+  if(layout===key)return
+  layout=key
+  const scale=base*levels[band],wide=band===0&&broad.length
+  const all=wide?broad:fine
+  const prev=new Set(visible)
+  const boxes=[]
+  const point=p=>rotate([p[0]*scale,p[1]*scale],rot)
+  for(const [x,y,kind,name] of floor.marks){
+   const [u,v]=point([x,y])
+   const title=scale>.85||['zone','in','scan'].includes(kind)
+   const half=title?Math.max(8,[...name].length*5):8
+   boxes.push([u-half,v-8,u+half,v+(title&&kind!=='zone'?21:8)])
+  }
+  // Retain a previously drawn label in preference to a newly eligible one.
+  const now=performance.now()
+  visible=[]
+  const order=[...all].sort((a,b)=>Number(prev.has(b))-Number(prev.has(a)))
+  for(const l of order){
+   const [x,y]=point(l.center)
+   const pad=(wide?1:band<3?6:2)+(prev.has(l)?0:1)
+   const dx=[...l.name].length*(wide?6.5:6)+pad,dy=8+pad
+   if(boxes.some(([a,b,c,d])=>x+dx>a&&x-dx<c&&y+dy>b&&y-dy<d))continue
+   boxes.push([x-dx,y-dy,x+dx,y+dy])
+   visible.push(l)
+   if(!initial&&!prev.has(l))added.set(l.key,now)
+  }
+ }
+ function genreOverlay(){
+  const chosen=genreSpot&&areas.find(a=>a.part.id===genreSpot)
+  if(chosen){
+   const [x,y]=screen(chosen.center)
+   // Leave the adjoining sections above and below the selection reachable.
+   const titleWidth=[...genreReadout.textContent].length*16+24
+   const actionWidth=ctx.genreItem?([...ctx.genreItem].length+3)*15+46:0
+   const side=(!actionWidth||origin[1]>112)&&Math.max(titleWidth,actionWidth)+48<=origin[0]
+   const gap=Math.max(4,Math.min(20,origin[1]-50))
+   bubble.classList.toggle('side',side)
+   bubble.style.left=x+'px'
+   bubble.style.top=(side?y-16:y-gap)+'px'
+   bubble.style.setProperty('--room',Math.max(44,origin[1]-gap-3)+'px')
+   return '<path class="genreLeader" d="M '+x+' '+y+(side?' l 21 -16 h 17':' v -'+gap)+'"/>'
+  }
+  layoutGenres()
+  const now=performance.now()
+  return visible.map(l=>{
+   const [x,y]=screen(l.center),width=[...l.name].length*12+6
+   const age=now-added.get(l.key)
+   const fade=age<140?' style="animation:genreIn 140ms ease-out -'+age+'ms"':''
+   const hit=l.zone?'<rect x="'+(-width/2)+'" y="-10" width="'+width+'" height="20"/>':''
+   return '<g '+(l.zone?'data-genre="'+l.zone+'"':'data-area=""')+' class="caption genre anchored" transform="'+at([x,y])+'"'+fade+'>'+hit+caption(l.name,0,1)+'</g>'
+  }).join('')
+ }
  function draw(){
   if(!el.isConnected||!el.clientWidth||!el.clientHeight)return
   if(!pointers.size)rot=ctx.edit||isolated?0:angle
@@ -213,7 +281,7 @@ export function renderMap(el,ctx){
       else labels.push(label)
      }
     }
-    else if(part.tags&&(genre&&part.id!==genreSpot||(!browsing||ctx.edit)&&!mini&&!shopping&&!genre&&(picking||ctx.edit?ctx.tags:state.prefs.tags)&&sc*Math.max(...[dist(poly[0],poly[1]),dist(poly[0],poly[3])])>63&&view.zoom>=2&&sc*Math.min(dist(poly[0],poly[1]),dist(poly[0],poly[3]))>=14)){
+    else if(part.tags&&(!browsing||ctx.edit)&&!mini&&!shopping&&!genre&&(picking||ctx.edit?ctx.tags:state.prefs.tags)&&sc*Math.max(...[dist(poly[0],poly[1]),dist(poly[0],poly[3])])>63&&view.zoom>=2&&sc*Math.min(dist(poly[0],poly[1]),dist(poly[0],poly[3]))>=14){
      const a=screen(center)
      labels.push({x:a[0],y:a[1],name:part.tags,category:true,zone:part.id})
     }
@@ -256,10 +324,7 @@ export function renderMap(el,ctx){
    }
   }
   let texts=''
-  if(genreSpot){
-   const a=screen(areas.find(a=>a.part.id===genreSpot)?.center||view.center)
-   occupied.push([a[0]-12,a[1]-12,a[0]+12,a[1]+12])
-  }
+  if(genre)texts=genreOverlay()
   if(shopping)labels.sort((a,b)=>Number(b.focus)-Number(a.focus))
   for(const l of labels){
    if(!l.name||l.x<0||l.x>el.clientWidth||l.y<0||l.y>el.clientHeight)continue
@@ -271,7 +336,7 @@ export function renderMap(el,ctx){
     const left=a-width/2,right=a+width/2
     if(b<hh||b+hh>el.clientHeight||occupied.some(([x0,y0,x1,y1])=>left<x1&&right>x0&&b+hh>y0&&b-hh<y1))continue
     occupied.push([left,b-hh,right,b+hh])
-    texts+='<g '+(genre?'data-genre="'+l.zone+'" ':'')+'class="caption '+(l.current?'sectionNumber':l.number?'partNumber':l.category?'genre':'')+'"><rect x="'+left+'" y="'+(b-hh)+'" width="'+width+'" height="20" rx="5"/>'+caption(t,a,b+1)+'</g>'
+    texts+='<g class="caption '+(l.current?'sectionNumber':l.number?'partNumber':l.category?'genre':'')+'"><rect x="'+left+'" y="'+(b-hh)+'" width="'+width+'" height="20" rx="5"/>'+caption(t,a,b+1)+'</g>'
     break
    }
   }
@@ -311,7 +376,6 @@ export function renderMap(el,ctx){
  }
  function zoom(k,center=origin,old=center){
   stopFlight()
-  if(!ctx.keepGenre)clearGenre()
   if(mini){overview=false;manual=true}
   const before=world(old)
   view.zoom=Math.max(1,Math.min(16,view.zoom*k))
@@ -349,7 +413,6 @@ export function renderMap(el,ctx){
   if(!pointers.has(e.pointerId))return
   const pt=coords(e),old=pointers.get(e.pointerId)
   if(tap&&dist(tap.pt,pt)<5)return
-  if(!ctx.keepGenre)clearGenre()
   tap=null;pointers.set(e.pointerId,pt)
   if(mini&&pointers.size===1&&!el.classList.contains('pannable')&&!el.closest('.viewLocations'))return
   if(mini)overview=false
@@ -376,7 +439,7 @@ export function renderMap(el,ctx){
   }
   tap=null
   if(!pointers.size){
-   if(!ctx.edit&&!isolated&&rot!==angle)draw()
+   if(genre||!ctx.edit&&!isolated&&rot!==angle)draw()
    onSave()
   }
  }
@@ -392,7 +455,8 @@ export function renderMap(el,ctx){
    const next=(target??view.zoom)*k
    if(ctx.browseIds?.length&&next>1)return fly(ctx.browseIds[0],Math.min(16,next),false)
    if(genreSpot&&next>1)return fly(genreSpot,Math.min(16,next),false)
-   stopFlight();clearGenre()
+   stopFlight()
+   if(!k)clearGenre()
    if(!k){manual=false;overview=false;delete view.fitWidth;delete view.fitHeight;view.zoom=1;view.center=[...mid];draw()}
    else zoom(k)
    onSave()

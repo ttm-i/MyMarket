@@ -3,7 +3,7 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {shapes,diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.13.1'
+const VERSION='0.14.0'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -1378,7 +1378,7 @@ function bindMap(){
   browseIds:editor?(editor.id?[editor.id]:[]):explore?browse.ids:null,
   choose:explore?inspectZone:editor?([id],zoom)=>chooseEdit(id,zoom):filterMarker,
   onSave:explore||editor?()=>{}:saveView,
-  genreItem:lookingFor()?.name,keepGenre:!!guide?.open,genreSpot:guide?.zone,related:guide?selectedGenre(guide)?.ids:[],onGenre:genreFromMap,
+  genreItem:lookingFor()?.name,genreSpot:guide?.zone,genreName:guide?.name,related:guide?selectedGenre(guide)?.ids:[],onGenre:genreFromMap,
   filtered:active()?shelfFilter?.locations:null,
   highlight:selected&&places(product(selected.pid)).includes(session().spot)?session().spot:null,
   otherPins:places(product(selected?.pid))})
@@ -2010,6 +2010,9 @@ function describe(r,index){
 }
 const importTypes={shelves:'棚',products:'商品',sets:'セット'}
 function familySummary(d,review,t){
+ const areas=(review.areaUpdates||[]).map(({n,labels,replace})=>group(n+'F　大分類を'+(replace?'置換':'追加')+'（'+labels.length+'件）',
+  info(labels.map(a=>a[2]).join('、')))).join('')
+ if(t==='store'&&!d.shelves.length)return areas?areas+info('大分類だけを反映します。棚の区切り、ジャンル、商品はそのままです。'):info('大分類に変更はありません。')
  const totals=Object.keys(importTypes).filter(key=>key in d).map(key=>{
   const rows=review.changes.filter(e=>e.key===key)
   const added=rows.filter(e=>!e.src&&!e.remote.deleted).length
@@ -2020,9 +2023,9 @@ function familySummary(d,review,t){
   const change=r.deleted?'削除記録':src?'更新':'追加'
   return '<li>'+change+'　'+esc(title)+'</li>'
  }).join('')
- return '<table class="receipt"><thead><tr><th>内容</th><th>追加</th><th>更新</th><th>要確認</th></tr></thead><tbody>'+totals+'</tbody></table>'+
+ return areas+'<table class="receipt"><thead><tr><th>内容</th><th>追加</th><th>更新</th><th>要確認</th></tr></thead><tbody>'+totals+'</tbody></table>'+
  (details?'<details><summary>反映する内容を見る（'+review.changes.length+'件）</summary><ul>'+details+'</ul></details>':'')+
- (!details&&!review.decisions.length?info('登録データに変更はありません。'):'')+
+ (!areas&&!details&&!review.decisions.length?info('登録データに変更はありません。'):'')+
  (t==='family'&&d.products.some(p=>others(p))?info('ファイル内の売り場は延べ'+live(d.products).flatMap(places).length+'か所。複数の売り場にある商品は'+live(d.products).filter(p=>others(p)).length+'品です。'):'')+
  (t==='family'?info('購入履歴と個人設定はこの端末のものを維持します。'):'')+
  (s.shop&&d.shop&&review.changes.concat(review.decisions).some(e=>e.key==='shelves')?info('区画がなくなると、旧位置を記録し、残る売り場を優先します。分割した棚では商品の位置を確認してください。'):'')
@@ -2243,7 +2246,10 @@ function act(action){
   expanded.clear();refresh();break
  case 'in':map.adjust(1.6);break
  case 'out':map.adjust(.625);break
- case 'full':map.adjust(0);break
+ case 'full':
+  map.adjust(0)
+  if(mapGuide()&&browse.guide.zone)inspectZone([])
+  break
  case 'compass':compass();break
  case 'togglelabels':if(editor){editor.tags=!editor.tags;map.setPins({tags:editor.tags});$('[data-act=togglelabels]').setAttribute('aria-pressed',editor.tags);break}if(active()){shopMode(!b.genre);break} s.prefs.tags=!s.prefs.tags;refresh();toast(s.prefs.tags?'編集時に拡大するとジャンルを表示':'編集時のジャンルを非表示');break
  case 'editmap':startEditor();break
@@ -2273,7 +2279,7 @@ function act(action){
  case 'points':modal('復元ポイント',points.length?points.map((pt,l)=>row('point:'+l,pt.label,'History',date(pt.date))).join(''):info('読み込み前の状態を最新3回分保存します。'));break
  case 'point':reviewFile(validate(pack('backup',points[id].state),'backup'));break
  case 'erasehistory':confirmAction('購入履歴をすべて削除','よく買う商品の集計も消えます。商品と買い物リストは残ります。','すべて削除',()=>{s.history=[];refresh(1)});break
- case 'help':modal('MyMarket の使い方',info('店舗ファイルを読み込み、マップの棚をタップして商品を登録します。場所が不明なものもリストに追加できます。')+info('マップの「ジャンル」で一覧を検索し、名前をタップすると売り場が分かります。「次へ」で同じジャンルの別の売り場に移動できます。「商品を見る」で選んだ区画の商品を開き、「一覧へ」で戻ります。地図の棚を直接タップしても商品を開けます。棚を選び、見出しを左右になぞると隣の区画へ移動します。商品名で編集、＋でリストに追加。「編集」で区画を選ぶと、ジャンルを入力し「次へ」で続けて登録できます。「区画・商品の調整」で分割や移動を行い、最後に「完了」でまとめて保存します。')+info('同じ読みの候補が出たら選んで追加。上矢印なら入力したまま追加します。買い物中は「ほか○か所」で売り場を順に移動します。二重丸がメインの売り場です。')+info('リストの行をタップすると数量やメモを編集し、陳列場所を確認できます。左にスワイプして「削除」を押すとリストから外せます。')+info('「商品情報を変更」から陳列場所を編集できます。追加先を選び「ここに追加」、登録済みの丸をタップするとメインの変更や解除ができます。「完了」で商品に戻り、保存すると反映されます。')+info('買い物中は商品名で棚を表示し、再タップで拡大。数字をタップするとその場所の未取得商品に絞り込み、同じ数字を再タップすると拡大します。「全件表示」で戻ります。チェックで取得済み、… から見送りや数量変更ができます。')+info('見出しを上下にドラッグするとリストの高さが変わります。上下矢印で取得済みと見送りを下へ移動できます。場所未登録の商品はジャンル表示に切り替わります。区画をタップするとジャンル名を表示し、同じ区画をもう一度タップすると拡大します。')+info('買い物中は「ジャンル一覧」で全階のジャンル名・別名を検索できます。名前をタップすると売り場を表示し、同名の売り場は「次へ」で順に確認できます。「買い物リスト」でリストに戻り、場所を登録済みの商品をタップすると数字の表示に戻ります。')+info('場所未登録の商品名をタップして区画を選ぶと、ジャンル名の下に登録ボタンが表示されます。売り場を覚えておきたいときだけ押してください。登録せずに商品のチェックもできます。地図の余白をタップすると区画選択を解除します。')+info('家族へはリストの共有ボタンから送信。復旧用の全体バックアップは別に保管してください。')+info('起動状態　'+(navigator.serviceWorker?.controller?'オフライン対応中':'初回準備中または未対応')+' ／ 端末内データ読込済み')+btn('reload','再読み込み','RefreshCw','wide'));break
+ case 'help':modal('MyMarket の使い方',info('店舗ファイルを読み込み、マップの棚をタップして商品を登録します。場所が不明なものもリストに追加できます。')+info('大分類がある階では、マップの「ジャンル」で全体を見ると売り場名が、拡大すると区画のジャンルが表示されます。一覧を検索し、名前をタップすると売り場が分かります。「次へ」で同じジャンルの別の売り場に移動できます。「商品を見る」で選んだ区画の商品を開き、「一覧へ」で戻ります。地図の棚を直接タップしても商品を開けます。棚を選び、見出しを左右になぞると隣の区画へ移動します。商品名で編集、＋でリストに追加。「編集」で区画を選ぶと、ジャンルを入力し「次へ」で続けて登録できます。「区画・商品の調整」で分割や移動を行い、最後に「完了」でまとめて保存します。')+info('同じ読みの候補が出たら選んで追加。上矢印なら入力したまま追加します。買い物中は「ほか○か所」で売り場を順に移動します。二重丸がメインの売り場です。')+info('リストの行をタップすると数量やメモを編集し、陳列場所を確認できます。左にスワイプして「削除」を押すとリストから外せます。')+info('「商品情報を変更」から陳列場所を編集できます。追加先を選び「ここに追加」、登録済みの丸をタップするとメインの変更や解除ができます。「完了」で商品に戻り、保存すると反映されます。')+info('買い物中は商品名で棚を表示し、再タップで拡大。数字をタップするとその場所の未取得商品に絞り込み、同じ数字を再タップすると拡大します。「全件表示」で戻ります。チェックで取得済み、… から見送りや数量変更ができます。')+info('見出しを上下にドラッグするとリストの高さが変わります。上下矢印で取得済みと見送りを下へ移動できます。場所未登録の商品はジャンル表示に切り替わります。区画をタップするとジャンル名を表示し、同じ区画をもう一度タップすると拡大します。')+info('買い物中は「ジャンル一覧」で全階のジャンル名・別名を検索できます。名前をタップすると売り場を表示し、同名の売り場は「次へ」で順に確認できます。「買い物リスト」でリストに戻り、場所を登録済みの商品をタップすると数字の表示に戻ります。')+info('場所未登録の商品名をタップして区画を選ぶと、ジャンル名の下に登録ボタンが表示されます。売り場を覚えておきたいときだけ押してください。登録せずに商品のチェックもできます。地図の余白をタップすると区画選択を解除します。')+info('家族へはリストの共有ボタンから送信。復旧用の全体バックアップは別に保管してください。')+info('起動状態　'+(navigator.serviceWorker?.controller?'オフライン対応中':'初回準備中または未対応')+' ／ 端末内データ読込済み')+btn('reload','再読み込み','RefreshCw','wide'));break
  case 'reload':location.reload();break
  case 'checkupdate':checkUpdate();break
  case 'update':confirmAction('最新版に更新','リストを保存してからアプリを再読み込みします。','再読み込みして更新',applyUpdate);break

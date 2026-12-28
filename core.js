@@ -221,13 +221,21 @@ function items(a){
 const idOrBlank=s=>s===''||id(s)
 const point=a=>Array.isArray(a)&&a.length===2&&a.every(num)
 const validRev=r=>id(r.rev)&&array(r.prev,id)&&!r.prev.includes(r.rev)&&(r.deleted===undefined||typeof r.deleted==='boolean')
+// Optional floor annotations use the same coordinates as fixture marks.
+function validAreas(f){
+ const xs=f.outline.map(p=>p[0]),ys=f.outline.map(p=>p[1])
+ const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys)
+ return array(f.areaLabels,m=>Array.isArray(m)&&m.length===3&&num(m[0])&&num(m[1])&&
+  m[0]>=minX&&m[0]<=maxX&&m[1]>=minY&&m[1]<=maxY&&name(m[2])&&m[2].length<=32)&&f.areaLabels.length<=100
+}
 function store(data){
  const {shop,shelves}=data
  if(!shop){need(shop===null&&array(shelves,()=>false));return}
  need(id(shop.id)&&name(shop.name))
  let floors=new Set()
  need(array(shop.floors,f=>Number.isInteger(f.n)&&f.n>0&&f.n<101&&!floors.has(f.n)&&floors.add(f.n)&&
- array(f.outline,point)&&f.outline.length>=3&&array(f.walls,w=>array(w,point))&&array(f.boxes,b=>array(b,num)&&b.length===4)&&
+ array(f.outline,point)&&f.outline.length>=3&&
+ (f.areaLabels===undefined||validAreas(f))&&array(f.walls,w=>array(w,point))&&array(f.boxes,b=>array(b,num)&&b.length===4)&&
  array(f.marks,m=>Array.isArray(m)&&m.length===4&&num(m[0])&&num(m[1])&&['ev','escalator','stairs','coffee','cake','scan','in','wc','register','zone'].includes(m[2])&&name(m[3])) )&&floors.size)
  const parts=new Set()
  records(shelves,s=>validRev(s)&&floors.has(s.f)&&[s.x,s.y,s.angle,s.w,s.h].every(num)&&s.w>0&&s.h>0&&Number.isInteger(s.no)&&
@@ -253,7 +261,10 @@ export function validate(file,expected){
  if(type==='list'){items(d.list);return file}
  store(d)
  if(file.v===1)need(!d.shelves.some(s=>s.faces.some(f=>f.reverse)))
- if(type==='store'){need(d.shop&&d.shelves.length);return file}
+ if(type==='store'){
+  need(d.shop&&(d.shelves.length||d.shop.floors.every(f=>f.areaLabels?.length)))
+  return file
+ }
  const z=zones(d)
  records(d.products,x=>validRev(x)&&name(x.name)&&(!('lost' in x)||str(x.lost))&&[x.ruby,x.aka,x.unit].every(str)&&idOrBlank(x.loc)&&(!x.loc||x.deleted||z.has(x.loc))&&
   (x.extraLocs===undefined||(array(x.extraLocs,k=>id(k)&&k!==x.loc&&(x.deleted||z.has(k)))&&
@@ -287,6 +298,19 @@ export function plan(local,file){
  const result={changes:[],decisions:[],list:type==='list'||type==='family'?incoming.list:undefined}
  if(type==='backup'||type==='list')return result
  if(local.shop&&incoming.shop&&local.shop.id!==incoming.shop.id)throw Error('別の店舗のデータです。現在の店舗を維持しました')
+ // A store file without shelves updates only the supplied floors' labels.
+ // Family sharing can fill an unlabelled floor but never replace its labels.
+ const onlyAreas=type==='store'&&!incoming.shelves.length
+ if(onlyAreas)need(local.shop,'先に店舗マップを読み込んでください')
+ for(const f of incoming.shop?.floors||[]){
+  if(!f.areaLabels?.length)continue
+  const current=local.shop?.floors.find(t=>t.n===f.n)
+  if(local.shop)need(current&&JSON.stringify(f.outline)===JSON.stringify(current.outline),'大分類のフロア形状が一致しません')
+  const prev=current?.areaLabels||[]
+  if(type==='family'&&prev.length||JSON.stringify(prev)===JSON.stringify(f.areaLabels))continue
+  result.areaUpdates??=[]
+  result.areaUpdates.push({n:f.n,labels:f.areaLabels,replace:!!prev.length})
+ }
  for(const key of type==='store'?['shelves']:['shelves','products','sets']){
   const rows=local[key]
   const index=key==='shelves'?new Map(rows.map(r=>[r.id,r])):byIdentity(rows)
@@ -351,6 +375,13 @@ export function apply(local,file,review,answers=[],mode='none',listAnswers={}){
  const s=clone(local)
  const resolved=new Set()
  if(file.type!=='list'&&file.data.shop&&!s.shop){s.shop=clone(file.data.shop);s.session.views={}}
+ for(const {n,labels} of review.areaUpdates||[]){
+  s.shop.floors.find(f=>f.n===n).areaLabels=clone(labels)
+ }
+ if(file.type==='store'&&!file.data.shelves.length){
+  validate(pack('backup',s),'backup')
+  return s
+ }
  for(const e of [...review.changes,...review.decisions]){
   const {key,remote:r,src,collision}=e
   const pos=review.decisions.indexOf(e)
