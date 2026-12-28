@@ -137,7 +137,7 @@ export function renderMap(el,ctx){
   if(fitted)Object.assign(view,fitted)
  }
  let sc,origin,transform,frame,rot=0,flight,target,markerCenters=[]
- let genreSpot=genreReadout&&ctx.genreSpot,related=new Set(ctx.related)
+ let genreSpot=ctx.genreSpot,related=new Set(ctx.related)
  function readGenre(){
   const area=genreSpot&&areas.find(a=>a.part.id===genreSpot)
   if(!genreReadout)return
@@ -173,7 +173,7 @@ export function renderMap(el,ctx){
   }
  }
  function clearGenre(){
-  if(!genreSpot)return
+  if(!genreReadout||!genreSpot)return
   genreSpot=null
   related.clear()
   ctx.onGenre?.('')

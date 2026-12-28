@@ -555,3 +555,15 @@ body:has(.tripTitle) #toast{top:calc(var(--top) + 127px)}
  .guidePanel .search{margin-inline:13px}
  .genreRow .nextSpot{font-size:13px}
 }
+
+/* The map tab uses the same directory and switches to products in place. */
+.guidePanel [data-act=guideHeight],.zonePanel .toGuide{font-size:14px;white-space:nowrap;padding:5px 8px}
+.zonePanel .toGuide{margin-left:4px;background:var(--pale);border-radius:10px;min-height:38px}
+.genreRow .guideProducts{padding:6px 10px;min-height:38px;white-space:nowrap;border-radius:10px;color:white;background:var(--teal);font-size:14px;font-weight:600}
+.genreRow:has(.guideProducts) button:first-child{flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding-block:4px}
+.genreRow:has(.guideProducts) .grow{flex:none;max-width:100%}
+.keyboard main:has(.guidePanel #guideQuery:focus) nav{display:none}
+@media(max-width:360px){
+ .genreRow:has(.guideProducts){gap:4px}
+ .genreRow .guideProducts{padding-inline:7px;font-size:13px}
+}
