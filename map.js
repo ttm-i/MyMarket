@@ -137,31 +137,12 @@ export function renderMap(el,ctx){
   if(fitted)Object.assign(view,fitted)
  }
  let sc,origin,transform,frame,rot=0,flight,target,markerCenters=[]
- let genreSpot=ctx.genreSpot,related=new Set(ctx.related)
+ let genreSpot=ctx.guide?.zone,related=new Set(ctx.related)
  function readGenre(){
-  const area=genreSpot&&areas.find(a=>a.part.id===genreSpot)
   if(!genreReadout)return
-  genreReadout.textContent=area?(genreSpot===ctx.genreSpot&&ctx.genreName)||area.part.tags||'ジャンル未登録':''
+  const area=genreSpot&&areas.find(a=>a.part.id===genreSpot)
+  genreReadout.textContent=area?(!ctx.guide.fromMap&&ctx.guide.name)||area.part.tags||'ジャンル未登録':''
   genreReadout.scrollTop=0
-  bubble.querySelector('button')?.remove()
-  if(area&&ctx.genreItem){
-   const button=document.createElement('button')
-   button.type='button'
-   button.dataset.act='saveHere'
-   button.setAttribute('aria-label',ctx.genreItem+'をこの区画に登録')
-   button.innerHTML='<span>'+esc(ctx.genreItem)+'</span>を登録'+icon('Plus',17)
-   // A map tap may create the button underneath the finger on pointerup.
-   // Both WebKit and Chromium can then retarget the synthesized click to it.
-   // Accept a fresh press or a non-pointer activation (keyboard/VoiceOver).
-   let pressed=false
-   button.onpointerdown=e=>{pressed=e.isPrimary&&e.button===0}
-   button.onpointercancel=()=>{pressed=false}
-   button.onclick=e=>{
-    if(e.detail&&!pressed)e.stopPropagation()
-    pressed=false
-   }
-   bubble.append(button)
-  }
  }
  readGenre()
  // Resizing the list should reveal more or less of the same map at the
@@ -173,7 +154,7 @@ export function renderMap(el,ctx){
   }
  }
  function clearGenre(){
-  if(browsing||!genreReadout||!genreSpot)return
+  if(!genreReadout||!genreSpot)return
   genreSpot=null
   related.clear()
   ctx.onGenre?.('')
@@ -227,23 +208,38 @@ export function renderMap(el,ctx){
  }
  function genreOverlay(){
   const chosen=genreSpot&&areas.find(a=>a.part.id===genreSpot)
+  let leader='',zoneBox,labelBox,lineBox
   if(chosen){
    const [x,y]=screen(chosen.center)
    // Leave the adjoining sections above and below the selection reachable.
    const titleWidth=[...genreReadout.textContent].length*16+24
-   const actionWidth=ctx.genreItem?([...ctx.genreItem].length+3)*15+46:0
-   const side=(!actionWidth||origin[1]>112)&&Math.max(titleWidth,actionWidth)+48<=origin[0]
+   const side=titleWidth+48<=origin[0]
    const gap=Math.max(4,Math.min(20,origin[1]-50))
    bubble.classList.toggle('side',side)
    bubble.style.left=x+'px'
    bubble.style.top=(side?y-16:y-gap)+'px'
    bubble.style.setProperty('--room',Math.max(44,origin[1]-gap-3)+'px')
-   return '<path class="genreLeader" d="M '+x+' '+y+(side?' l 21 -16 h 17':' v -'+gap)+'"/>'
+   leader='<path class="genreLeader" d="M '+x+' '+y+(side?' l 21 -16 h 17':' v -'+gap)+'"/>'
+   // A short caption can cover another shelf. Only scrollable captions
+   // need to intercept touches, otherwise the shelf underneath wins.
+   genreReadout.classList.toggle('scrollable',genreReadout.scrollHeight>genreReadout.clientHeight+1)
+   if(!ctx.guide.fromMap)return leader
+   // Suppress collisions without moving any of the remaining labels.
+   const w=bubble.offsetWidth,h=bubble.offsetHeight
+   const left=side?x+36:x-w/2,top=side?y-16-h/2:y-gap-h
+   labelBox=[left-3,top-3,left+w+3,top+h+3]
+   lineBox=side?[x-2,y-18,x+36,y+2]:[x-2,y-gap,x+2,y]
+   const corners=chosen.poly.map(screen),xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1])
+   zoneBox=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)]
   }
   layoutGenres()
   const now=performance.now()
-  return visible.map(l=>{
+  return leader+visible.map(l=>{
    const [x,y]=screen(l.center),width=[...l.name].length*12+6
+   if(chosen){
+    const overlaps=([a,b,c,d])=>x+width/2>a&&x-width/2<c&&y+10>b&&y-10<d
+    if(l.zone===genreSpot||overlaps(labelBox)||overlaps(zoneBox)||overlaps(lineBox))return ''
+   }
    const age=now-added.get(l.key)
    const fade=age<140?' style="animation:genreIn 140ms ease-out -'+age+'ms"':''
    const hit=l.zone?'<rect x="'+(-width/2)+'" y="-10" width="'+width+'" height="20"/>':''
@@ -401,7 +397,14 @@ export function renderMap(el,ctx){
   const zoom=target??view.zoom
   stopFlight()
   const pt=coords(e)
-  tap=pointers.size?null:{pt,zoom,zone:e.target.closest('[data-genre]')?.dataset.genre||e.target.closest('[data-zone]')?.dataset.zone,marker:e.target.closest('[data-marker]')?.dataset.marker}
+  let zone=e.target.closest('[data-zone]')?.dataset.zone
+  const label=e.target.closest('[data-genre]')
+  if(label){
+   // Let the text extend a small target into the aisle, never over another section.
+   const under=document.elementsFromPoint(e.clientX,e.clientY).find(node=>node.hasAttribute('data-zone')&&el.contains(node))
+   zone=under?.dataset.zone||label.dataset.genre
+  }
+  tap=pointers.size?null:{pt,zoom,zone,marker:e.target.closest('[data-marker]')?.dataset.marker}
   if(tap?.marker&&(shopping||isolated)){
    // Adjacent transparent hit targets can overlap. Prefer the closest dot.
    const nearest=markerCenters.reduce((a,b)=>dist(a.pt,pt)<=dist(b.pt,pt)?a:b)
@@ -426,7 +429,10 @@ export function renderMap(el,ctx){
  el.onpointerup=el.onpointercancel=e=>{
   pointers.delete(e.pointerId)
   if(tap&&e.type==='pointerup'){
-   if(browsing)choose(tap.marker?tap.marker.split(','):tap.zone?[tap.zone]:[],tap.zoom)
+   if(browsing&&(!genre||ctx.browseIds.length)){
+    if(genre&&!tap.zone)clearGenre()
+    choose(tap.marker?tap.marker.split(','):tap.zone?[tap.zone]:[],tap.zoom)
+   }
    else if(genre){
     if(tap.zone)inspectGenre(tap.zone,tap.zoom)
     else clearGenre()
@@ -448,7 +454,16 @@ export function renderMap(el,ctx){
  observer.observe(el);draw()
  return {focus,fly,holdScale,targetZoom:()=>target??view.zoom,
   redraw:()=>{if(!pointers.size)draw()},
-  setPins:(options)=>{Object.assign(ctx,options);draw()},
+  settle:()=>{if(genreSpot&&target)fly(genreSpot,target,false)},
+  setPins:(options)=>{
+   Object.assign(ctx,options)
+   if(genre){
+    genreSpot=ctx.guide.zone
+    related=new Set(ctx.related)
+    readGenre()
+   }
+   draw()
+  },
   destroy:()=>{stopFlight();cancelAnimationFrame(frame);observer.disconnect();bubble?.remove()},
   adjust:k=>{
    // Keep the inspected shelf and its full name together during button zooms.
@@ -456,7 +471,7 @@ export function renderMap(el,ctx){
    if(ctx.browseIds?.length&&next>1)return fly(ctx.browseIds[0],Math.min(16,next),false)
    if(genreSpot&&next>1)return fly(genreSpot,Math.min(16,next),false)
    stopFlight()
-   if(!k)clearGenre()
+   if(!k&&!ctx.browseIds?.length)clearGenre()
    if(!k){manual=false;overview=false;delete view.fitWidth;delete view.fitHeight;view.zoom=1;view.center=[...mid];draw()}
    else zoom(k)
    onSave()

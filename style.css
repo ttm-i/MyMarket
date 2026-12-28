@@ -163,20 +163,19 @@ progress::-webkit-progress-value{background:var(--teal)}
 .floor .genreSelected{fill:#a8e3d8;stroke:var(--teal);stroke-width:2;vector-effect:non-scaling-stroke}
 .genreBubble{position:absolute;pointer-events:none;transform:translate(-50%,-100%);width:max-content;max-width:calc(100% - 24px);max-height:var(--room);border-radius:9px;background:#006d62;color:white;box-shadow:0 2px 6px #132e2926;display:flex;flex-direction:column;overflow:hidden}
 .genreBubble.side{transform:translate(36px,-50%);max-width:calc(50% - 44px)}
-.genreBubble button,.genreReadout{pointer-events:auto}
+.genreReadout.scrollable{pointer-events:auto}
 .genreLeader{stroke:#00695e;stroke-width:1.8;fill:none;pointer-events:none}
 .genreBubble:has(.genreReadout:empty){display:none}
 .genreReadout{font-size:16px;font-weight:600;padding:5px 12px;line-height:1.4;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;text-align:center;min-height:0}
-.genreBubble button{background:white;color:#006e62;font-size:15px;gap:0;flex:none;font-weight:600;padding:6px 12px;white-space:nowrap}
-.genreBubble button span,.guideSubject{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
-.genreBubble button svg{margin-left:5px}
-.genreBubble button:active{background:var(--pale)}
+.registerRow{display:flex;align-items:center;gap:8px;height:46px;margin:0 14px 0 20px;color:var(--teal)}
+.registerRow .guideSubject{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:15px;color:#162f30;font-weight:600}
+.registerSpot{min-height:42px;padding:0 14px;font-size:15px;font-weight:650;border-radius:12px;background:var(--teal);color:white;white-space:nowrap}
+.registerSpot:disabled{background:var(--pale);color:var(--muted);opacity:1}
+.panel.h0:has(.registerRow){height:110px}
 .mapregion:has(.genreBubble){container:shoppingMap / size}
 @container shoppingMap (max-height:270px){
  .genreBubble{flex-direction:row;align-items:stretch;max-height:44px}
  .genreReadout{font-size:14px;line-height:18px;padding:4px 9px;align-content:center}
- .genreBubble:has(button) .genreReadout{max-width:48%;flex-shrink:0}
- .genreBubble button{font-size:14px;padding:4px 9px;flex:1 1 auto;min-width:0;min-height:40px}
 }
 dialog header h2[tabindex="-1"]:focus,#editProductName:focus{outline:none}
 .prepDetail header button:focus-visible{border-radius:9px;outline-offset:1px}
@@ -353,7 +352,7 @@ fieldset label{padding:8px}
 .tabTitle>.small{min-width:44px;padding:0 6px;font-size:15px}
 .browseModes{margin:0 0 0 auto;gap:1px;padding:3px}
 .browseModes button{font-size:13px;min-height:33px;white-space:nowrap;padding:3px 10px;flex:auto}
-.floor .place.browsed{fill:#93dacb;stroke:#00675d;stroke-width:2;vector-effect:non-scaling-stroke}
+.floor .place.browsed:not(.genreSelected){fill:#93dacb;stroke:#00675d;stroke-width:2;vector-effect:non-scaling-stroke}
 .zonePanel .shoppinghead{gap:0;margin:0 8px;padding-left:8px}
 .zonePanel .shoppinghead .square:first-child{margin-left:-9px}
 .zonePanel .shoppinghead .square:last-child{color:var(--muted)}
@@ -534,7 +533,6 @@ dialog:has(>.adjust){height:90dvh;overflow:hidden}
 .guideTabs button{position:relative;white-space:nowrap;color:var(--muted);font-size:15px;min-height:44px;padding:0 1px;touch-action:none}
 .guideTabs button[aria-pressed=true]{color:var(--teal);font-weight:700}
 .guideTabs button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 0 0;height:3px;border-radius:4px;background:var(--teal)}
-.guideSubject{font-size:14px;color:var(--muted);margin:0 9px}
 .placeChoice{padding:12px 0 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .placeChoice .grow{display:block;font-weight:650}
 .placeChoice small{display:block;font-weight:400;font-size:14px;color:var(--muted);margin-top:5px}
@@ -555,7 +553,7 @@ body:has(.tripTitle) #toast{top:calc(var(--top) + 127px)}
 .genreRow .nextSpot{font-size:14px;gap:2px;white-space:nowrap;font-weight:650}
 .floor .genreRelated{fill:#b9e9dc;stroke:#258e80;stroke-width:1.5;vector-effect:non-scaling-stroke}
 .floor .genreSelected{fill:var(--teal);stroke:#005f55}
-.keyboard .mapPage:has(.guidePanel #guideQuery:focus) :is(.success,.floors,.mapregion,.handle){display:none}
+.keyboard .mapPage:has(.guidePanel #guideQuery:focus) :is(.success,.floors,.mapregion,.handle,.registerRow){display:none}
 .keyboard .guidePanel:has(#guideQuery:focus){height:auto;flex:1;transition:none}
 @media(max-width:360px){
  .guideTabs{gap:10px}
@@ -569,7 +567,7 @@ body:has(.tripTitle) #toast{top:calc(var(--top) + 127px)}
 .zonePanel .toGuide{margin-left:4px;background:var(--pale);border-radius:10px;min-height:38px}
 .genreRow .guideProducts{padding:6px 10px;min-height:38px;white-space:nowrap;border-radius:10px;color:white;background:var(--teal);font-size:14px;font-weight:600}
 .genreRow:has(.guideProducts) button:first-child{flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding-block:4px}
-.genreRow:has(.guideProducts) .grow{flex:none;max-width:100%}
+.genreRow:has(.guideProducts) button .grow{flex:none;max-width:100%}
 .keyboard main:has(.guidePanel #guideQuery:focus) nav{display:none}
 @media(max-width:360px){
  .genreRow:has(.guideProducts){gap:4px}

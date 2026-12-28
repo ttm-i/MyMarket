@@ -3,7 +3,7 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {shapes,diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.14.0'
+const VERSION='0.15.0'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -967,7 +967,21 @@ function switchGuide(open){
  b.guide.open=open
  refresh()
 }
+function registrationRow(){
+ const i=lookingFor()
+ if(!i)return ''
+ return '<div class="registerRow">'+icon('Search',17)+'<span class="guideSubject">'+esc(i.name)+'</span>'+
+  btn('saveHere','ここに登録',null,'registerSpot',destination()?'':'disabled')+'</div>'
+}
 function guideRows(){
+ const g=panelState().guide
+ // A section without a directory entry must still expose its products.
+ if(browsing()&&g.zone&&!g.name&&!g.query){
+  return '<div class="genreRow untaggedRow"><span class="grow">ジャンル未登録</span>'+btn('guideProducts','商品を見る',null,'guideProducts')+'</div>'+directoryRows()
+ }
+ return directoryRows()
+}
+function directoryRows(){
  const state=panelState(),g=state.guide,term=norm(g.query)
  if(!genres.length)return info('ジャンルはまだありません。マップの「編集」で区画にジャンルを登録できます。')
  return genres.map(({name,ids,floors,terms},index)=>{
@@ -983,17 +997,16 @@ function guideRows(){
  }).join('')||info('該当するジャンルがありません')
 }
 function guidePanel(){
- const state=panelState(),g=state.guide,i=lookingFor()
- const subject=i?'<span class="guideSubject">'+esc(i.name)+'</span>':''
- const head=browsing()?'<b>ジャンル一覧</b>'+btn('guideHeight',state.panel?'最小化':'一覧を開く',null,'small'):guideTabs()+subject
+ const state=panelState(),g=state.guide
+ const head=browsing()?'<b>ジャンル一覧</b>'+btn('guideHeight',state.panel?'最小化':'一覧を開く',null,'small'):guideTabs()
  return '<div class="panel guidePanel h'+state.panel+'"><div class="panelGrip">'+
   '<button class="handle" aria-label="一覧の高さを変更" data-act="panel"><i></i></button>'+
-  '<div class="shoppinghead">'+head+'</div></div>'+
+  '<div class="shoppinghead">'+head+'</div>'+registrationRow()+'</div>'+
   (genres.length?'<label class="search">'+icon('Search',18)+'<input type="search" maxlength="300" id="guideQuery" autocomplete="off" enterkeyhint="search" placeholder="ジャンル名・別名で検索" value="'+esc(g.query)+'"></label>':'')+
   '<div class="scroll" id="guideRows">'+guideRows()+'</div></div>'
 }
 function showChosenGenre(){
- const rows=$('#guideRows'),row=rows?.querySelector('.chosen')
+ const rows=$('#guideRows'),row=rows?.querySelector('.chosen,.untaggedRow')
  if(!row||!rows.clientHeight)return
  const box=rows.getBoundingClientRect(),r=row.getBoundingClientRect()
  if(r.top<box.top)rows.scrollTop+=r.top-box.top
@@ -1007,11 +1020,8 @@ function bindGuide(){
   g.scroll=Math.max(0,rows.scrollTop)
   if(active())saveView()
  }
- // On return from a shelf, preserve even a manually scrolled-away selection.
- let initialSize=browsing()
- // A panel resize can leave the highlighted row below the new fold.
+ // Follow the selected section when returning from products or resizing.
  const observer=new ResizeObserver(()=>{
-  if(initialSize){initialSize=false;return}
   if(!rows.isConnected||!rows.clientHeight||document.activeElement===query)return
   showChosenGenre()
  })
@@ -1035,20 +1045,27 @@ function selectedGenre(g){
  return genres.find(t=>t.name===g.name&&t.ids.includes(g.zone))
 }
 function genreFromMap(id){
- const b=session(),g=b.guide??=newGuide()
+ const b=panelState(),g=b.guide
  g.zone=id||''
- const group=selectedGenre(g)||genres.find(t=>t.ids.includes(g.zone))
+ g.fromMap=!!id
+ const matches=genres.filter(t=>t.ids.includes(g.zone))
+ const term=norm(g.query),filtered=matches.filter(t=>[...t.terms].some(v=>v.includes(term)))
+ const candidates=filtered.length?filtered:matches
+ const group=candidates.find(t=>t.name===g.name)||candidates[0]
  g.name=group?.name||''
- if(inGuide()){
-  const rows=$('#guideRows')
+ if(id&&term&&!filtered.length){g.query='';g.scroll=0}
+ const button=$('.registerSpot')
+ if(button)button.disabled=!destination()
+ const rows=$('#guideRows')
+ if(rows){
+  const query=$('#guideQuery')
+  if(query&&query.value!==g.query)query.value=g.query
+  const top=rows.scrollTop
   rows.innerHTML=guideRows()
-  if(group&&g.query&&!rows.querySelector('.chosen')){
-   g.query='';$('#guideQuery').value=''
-   rows.innerHTML=guideRows()
-  }
-  if(group)showChosenGenre()
+  rows.scrollTop=top
+  if(id)showChosenGenre()
  }
- saveView()
+ if(active())saveView()
  return group?.ids||[]
 }
 function findGenre(index,next){
@@ -1060,7 +1077,7 @@ function findGenre(index,next){
  const floor=z.get(id).s.f,sameFloor=floor===b.floor
  const repeat=pos>=0&&!next&&sameFloor
  const zoom=repeat?Math.min(16,map.targetZoom()*1.6):1.6
- g.zone=id;g.name=name
+ g.zone=id;g.name=name;g.fromMap=false
  g.scroll=Math.max(0,$('#guideRows').scrollTop)
  if(!sameFloor){
   if(active()&&b.floor)expanded.add(b.floor)
@@ -1085,7 +1102,7 @@ function shoppingPanel(){
  if(!shelfFilter)head+=square('sort','取得済みと見送りを下へ移動','ArrowUpDown')+square('quickadd','商品追加','Plus')
  return '<div class="panel h'+b.panel+'"><div class="panelGrip">'+
   (s.shop?'<button class="handle" aria-label="リストの高さを変更" data-act="panel"><i></i></button>':'')+
-  '<div class="shoppinghead">'+head+'</div></div><div class="scroll" id="shoppingRows">'+(rows??listGroups())+'</div></div>'
+  '<div class="shoppinghead">'+head+'</div>'+registrationRow()+'</div><div class="scroll" id="shoppingRows">'+(rows??listGroups())+'</div></div>'
 }
 function filterMarker(ids,zoom){
  const matches=s.list.filter(i=>i.status==='todo'&&places(product(i.pid)).some(k=>ids.includes(k)))
@@ -1117,7 +1134,7 @@ function shopMode(genre,i){
 function panelStops(){
  const height=$('.mapPage').clientHeight
  const middle=Math.max(95,height*.4,editor?Math.min(354,height-340):0)
- return [64,middle,Math.max(120,Math.min(height*.7,height-260))]
+ return [$('.registerRow')?110:64,middle,Math.max(120,Math.min(height*.7,height-260))]
 }
 // Browsing a shelf is temporary. Keep its camera and panel out of the trip and backups.
 function newBrowse(){
@@ -1128,7 +1145,6 @@ const browsing=()=>tab==='map'&&!editor&&!picker
 const mapGuide=()=>!!(s.shop&&browsing()&&browse?.mode==='genre'&&!browse.ids.length)
 function switchDisplay(mode){
  if(browse.mode===mode)return
- if(browse.mode==='genre'&&browse.ids.length)browse.returnView=null
  browse.mode=mode
  if(mode==='genre'){
   browse.ids=[];browse.scroll=0
@@ -1139,14 +1155,14 @@ function switchDisplay(mode){
 function moveGuideFloor(state,floor){
  const g=state.guide
  g.zone=selectedGenre(g)?.ids.find(k=>z.get(k).s.f===floor)||''
- if(!g.zone)g.name=''
+ if(!g.zone){g.name='';g.fromMap=false}
  else mapHint={id:g.zone,zoom:1.6,animate:false}
 }
 function browseFloor(floor){
  if(browse.floor===floor)return
  if(browse.mode==='genre')moveGuideFloor(browse,floor)
  else{browse.guide.zone='';browse.guide.name=''}
- browse.floor=floor;browse.ids=[];browse.scroll=0;browse.returnView=null
+ browse.floor=floor;browse.ids=[];browse.scroll=0
  render()
 }
 const tabTitle=(title,actions='')=>'<header class="tabTitle"><h2>'+title+'</h2>'+actions+'</header>'
@@ -1217,29 +1233,17 @@ function bindZonePanel(direction=0){
 }
 function inspectZone(ids,zoom=map.targetZoom(),direction=0){
  const old=browse.ids,repeat=ids.length===old.length&&ids.every((id,i)=>id===old[i])
- if(!ids.length&&!old.length){
-  if(mapGuide()&&browse.guide.zone){
-   browse.guide.zone='';browse.guide.name=''
-   render()
-  }
-  return
- }
- // Reuse the same bottom panel. Keep the directory camera and position
- // separate from any swipes or zoom changes made while inspecting products.
- if(mapGuide()||browse.mode==='genre'&&!ids.length){
-  if(ids.length){
-   if(browse.panel)browse.guide.scroll=Math.max(0,$('#guideRows').scrollTop)
-   browse.returnView=clone(browse.views[browse.floor])
-   mapHint={id:ids[0],zoom,animate:true}
-  }else if(browse.returnView){
-   browse.views[browse.floor]=browse.returnView
-   browse.returnView=null
-  }
+ if(!ids.length&&!old.length)return
+ // The directory and its product panel use a single camera and selection.
+ if(browse.mode==='genre'&&(!old.length||!ids.length)){
+  if(!old.length)browse.guide.scroll=Math.max(0,$('#guideRows').scrollTop)
+  map.settle()
   browse.ids=ids;browse.scroll=0
-  if(!browse.panel)browse.panel=1
+  if(!browse.panel){map.holdScale();browse.panel=1}
   render()
   return
  }
+ if(browse.mode==='genre')genreFromMap(ids[0])
  map.holdScale()
  if(!repeat){
   browse.ids=ids;browse.scroll=0
@@ -1249,7 +1253,7 @@ function inspectZone(ids,zoom=map.targetZoom(),direction=0){
    $('.mapPage').insertAdjacentHTML('beforeend',zonePanel())
    bindZonePanel(direction)
   }
-  map.setPins({browseIds:ids})
+  map.setPins({browseIds:ids,related:selectedGenre(browse.guide)?.ids||[]})
  }
  if(ids.length)map.fly(ids[0],repeat?Math.min(16,zoom*1.6):zoom,true)
  else map.redraw()
@@ -1276,7 +1280,7 @@ function bindGrip(){
  const panel=$('.panel'),grip=$('.panelGrip')
  // Expanding the panel on map pointerup can put a new button under the
  // finger. Ignore the resulting click until a press starts in this panel.
- if(browsing()){
+ if(browsing()||lookingFor()){
   let pressed=false
   panel.addEventListener('pointerdown',()=>{pressed=true},true)
   panel.addEventListener('pointercancel',()=>{pressed=false},true)
@@ -1290,7 +1294,7 @@ function bindGrip(){
   if(!e.isPrimary||e.button!==0)return
   suppress=false
   const tabButton=e.target.closest('.guideTabs button')
-  if(!tabButton&&e.target.closest('.shoppinghead button'))return
+  if(!tabButton&&e.target.closest('.shoppinghead button,.registerRow button'))return
   const handle=e.target.closest('.handle')
   const zone=editor?editor.id:browsing()&&browse.ids.length===1?browse.ids[0]:null
   const pair=!handle&&zone?neighbours(z.get(zone)):[]
@@ -1371,14 +1375,14 @@ function bindMap(){
   if(i.status==='skip')continue
   for(const loc of places(product(i.pid)))groups.set(loc,[...(groups.get(loc)||[]),i])
  }
- const guide=mapGuide()?browse.guide:active()&&session().genre?session().guide:null
+ const guide=mode==='genre'?(explore?browse.guide:(session().guide??=newGuide())):null
  const selected=active()&&!session().genre?getItem(session().selected):null
  const state=editor?{...s,shelves:editor.shelves,session:{views:editor.views}}:explore?{...s,session:{views:browse.views}}:s
  map=renderMap($('#map'),{state,floor:currentFloor(),groups,edit:!!editor,mode,tags:editor&&editor.tags,
   browseIds:editor?(editor.id?[editor.id]:[]):explore?browse.ids:null,
   choose:explore?inspectZone:editor?([id],zoom)=>chooseEdit(id,zoom):filterMarker,
   onSave:explore||editor?()=>{}:saveView,
-  genreItem:lookingFor()?.name,genreSpot:guide?.zone,genreName:guide?.name,related:guide?selectedGenre(guide)?.ids:[],onGenre:genreFromMap,
+  guide,related:guide?selectedGenre(guide)?.ids:[],onGenre:genreFromMap,
   filtered:active()?shelfFilter?.locations:null,
   highlight:selected&&places(product(selected.pid)).includes(session().spot)?session().spot:null,
   otherPins:places(product(selected?.pid))})
@@ -1459,7 +1463,7 @@ function exitEditor(commit=false){
  const back=editor.back
  close()
  editor=false;tab=back
- if(commit&&browse){browse.ids=[];browse.scroll=0;browse.guide=newGuide();browse.returnView=null}
+ if(commit&&browse){browse.ids=[];browse.scroll=0;browse.guide=newGuide()}
  render()
 }
 function finishEditor(commit){
@@ -2181,7 +2185,7 @@ function act(action){
  case 'panel':map.holdScale();snapPanel((panelState().panel+1)%3);break
  case 'display':switchDisplay(id);break
  case 'guideHeight':map.holdScale();snapPanel(browse.panel?0:1);break
- case 'guideProducts':if(mapGuide()&&selectedGenre(browse.guide))inspectZone([browse.guide.zone]);break
+ case 'guideProducts':if(mapGuide()&&browse.guide.zone)inspectZone([browse.guide.zone]);break
  case 'clearzone':inspectZone([]);break
  case 'neighbour':stepZone(id);break
  case 'onezone':inspectZone([id]);break
@@ -2246,10 +2250,7 @@ function act(action){
   expanded.clear();refresh();break
  case 'in':map.adjust(1.6);break
  case 'out':map.adjust(.625);break
- case 'full':
-  map.adjust(0)
-  if(mapGuide()&&browse.guide.zone)inspectZone([])
-  break
+ case 'full':map.adjust(0);break
  case 'compass':compass();break
  case 'togglelabels':if(editor){editor.tags=!editor.tags;map.setPins({tags:editor.tags});$('[data-act=togglelabels]').setAttribute('aria-pressed',editor.tags);break}if(active()){shopMode(!b.genre);break} s.prefs.tags=!s.prefs.tags;refresh();toast(s.prefs.tags?'編集時に拡大するとジャンルを表示':'編集時のジャンルを非表示');break
  case 'editmap':startEditor();break
