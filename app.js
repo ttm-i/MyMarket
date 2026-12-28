@@ -3,7 +3,7 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {shapes,diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.15.0'
+const VERSION='0.16.0'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -1917,27 +1917,103 @@ function editShelf(original,initialId){
  }
  draw()
 }
+// WebKit can show a keyboard focus ring on the settings row after a sheet closes by touch.
+document.addEventListener('pointerdown',e=>root.classList.toggle('touchPrefs',e.pointerType==='touch'&&tab==='settings'),true)
+document.addEventListener('keydown',()=>root.classList.remove('touchPrefs'),true)
 function settings(){
- const r=s.shelves.flatMap(sh=>sh.faces.flatMap(a=>a.parts))
- const flag=b=>b?'オン':'オフ'
- return '<div class="page settings">'+tabTitle('設定')+'<div class="scroll" id="mainScroll">'+
- group('基本設定',row('device','端末の表示名','Smartphone',device())+row('compass','マップの向き','Compass',({fixed:'固定',step:'90度単位',smooth:'連続'})[s.prefs.rotation])+
- row('togglelabels','編集時にジャンルを表示','Tags',flag(s.prefs.tags))+row('toggleedit','マップ編集を表示','Pencil',flag(s.prefs.edit)))+
- group(s.shop?.name||'店舗情報',row('import:store','店舗データを読み込む','FileUp')+(s.shop?
- (s.prefs.edit?row('editmap','フロアマップ編集','Map')+row('genres','ジャンル管理','Tags',r.filter(t=>t.tags).length+' / '+r.length+' 区画'):'')+row('export:store','店舗データを書き出す','Download'):'') )+
- group('家族との共有',row('familyout','家族データを書き出す','Share')+row('import:family','家族データを統合','FolderSync')+row('import:list','買い物リストを受信','FileUp')+info('前回の統合　'+date(s.merged)))+
- group('バックアップ',row('export:backup','全体を書き出す','Download')+info('最終書き出し　'+date(s.exported))+row('import:backup','バックアップから復元','RefreshCw')+
- row('points','復元ポイント','History',points.length+'件')+row('notify','バックアップのお知らせ','Clock3',flag(s.prefs.notify)))+
- group('データ管理',info('登録商品 '+live(s.products).length+'品　購入履歴 '+s.history.length+'回　データ約 '+Math.ceil(new Blob([JSON.stringify(s)]).size/1024)+' KB')+row('erasehistory','購入履歴を削除','Trash2'))+
- group('MyMarket　'+VERSION,row('help','使い方','CircleHelp')+row('checkupdate','更新を確認','RefreshCw')+info('入力データはこの端末に保存します。端末の変更やサイトデータの消去前に、全体を書き出してください。'))+'</div></div>'
+ const setting=(name,body,note='')=>'<section class="prefGroup"><h3>'+esc(name)+'</h3><div class="prefRows">'+body+'</div>'+note+'</section>'
+ const toggle=(action,label,ic,on)=>'<button type="button" role="switch" aria-checked="'+on+'" class="menu prefSwitch" data-act="'+action+'">'+icon(ic)+'<span>'+esc(label)+'</span><i aria-hidden="true"></i></button>'
+ const tagged=[...z.values()].filter(a=>a.part.tags.trim()).length
+ const store=s.shop?'<div class="storeHeading">'+icon('Store',25)+details(s.shop.name,s.shop.floors.length+'フロア　商品 '+live(s.products).length+'品')+'</div>':''
+ const mapSettings=s.shop?
+  row('compass','マップの向き','Compass',({fixed:'固定',step:'90度単位',smooth:'連続'})[s.prefs.rotation])+
+  toggle('toggleedit','編集ボタンを表示','Pencil',s.prefs.edit)+
+  row('genres','ジャンル管理','Tags',tagged+' / '+z.size+' 区画')+
+  row('storeMenu','店舗データ','Layers'):
+  row('import:store','店舗データを読み込む','FileUp')
+ return '<div class="page settings">'+tabTitle('設定')+'<div class="scroll" id="mainScroll">'+store+
+  setting('マップ',mapSettings,s.shop?'':info('店舗ファイルを読み込むと、棚の位置やジャンルを確認できます。'))+
+  setting('家族との共有',row('device','この端末の名前','Smartphone',device())+
+   row('familyout','家族データを書き出す','Share')+row('import:family','家族データを統合','FolderSync'),
+   info('店舗マップ・商品・セットを共有します。')+info('前回の統合　'+date(s.merged)))+
+  setting('バックアップ',backupSummary()+
+   row('export:backup','全体を書き出す','Download')+row('import:backup','バックアップから復元','RefreshCw')+
+   row('points','復元ポイント','History',points.length+'件')+toggle('notify','バックアップのお知らせ','Clock3',s.prefs.notify),
+   info('機種変更に備えて、履歴と設定を含む全体を「ファイル」に保存できます。'))+
+  setting('データ管理',row('dataInfo','登録データの詳細','Database')+row('erasehistory','購入履歴を削除','Trash2'))+
+  setting('MyMarket　'+VERSION,row('help','使い方','BookOpen')+row('checkupdate','更新を確認','RefreshCw'),
+   '<p class="hint localStatus">'+icon('Smartphone',16)+'端末内に保存<span id="offlineState"></span></p>')+
+  '</div></div>'
+}
+function backupSummary(){
+ // dirty counts changes for reminders, not every keystroke or preference.
+ const changes=s.exported?'書き出し後の変更（目安）':'変更の目安'
+ return '<div class="backupSummary"><div>最終書き出し<span>'+date(s.exported)+'</span></div>'+
+  '<div>'+changes+'<span>'+s.dirty+'件</span></div></div>'
+}
+function switchSetting(key,action){
+ s.prefs[key]=!s.prefs[key]
+ $('[data-act="'+action+'"]').setAttribute('aria-checked',String(s.prefs[key]))
+ persist()
+}
+function showOfflineState(){
+ const label=$('#offlineState')
+ if(!label)return
+ label.textContent=navigator.serviceWorker?.controller?'オフライン対応中':
+  'serviceWorker' in navigator?'オフライン準備中':'オフライン未対応'
+}
+function storeMenu(){
+ modal('店舗データ',info('フロアマップ・棚の区切り・ジャンル・大分類を扱います。商品や買い物リストは含みません。')+
+  row('import:store','店舗データを読み込む','FileUp')+row('export:store','店舗データを書き出す','Download')+
+  info('大分類だけのファイルもここから読み込めます。変更内容は取り込み前に確認できます。'))
+}
+function dataInfo(){
+ const products=live(s.products)
+ const total=(title,value)=>'<div><dt>'+esc(title)+'</dt><dd>'+esc(value)+'</dd></div>'
+ modal('登録データの詳細','<dl class="dataTotals">'+total('登録商品',products.length+'品')+
+  total('うち場所未登録',products.filter(p=>!p.loc).length+'品')+
+  total('セット',live(s.sets).length+'件')+total('買い物リスト',s.list.length+'品')+
+  total('購入履歴',s.history.length+'回')+total('棚と区画',s.shelves.length+'棚　'+z.size+'区画')+
+  total('ジャンル',genreIndex(s.shelves).length+'種類')+
+  total('データ容量の目安',Math.ceil(new Blob([JSON.stringify(s)]).size/1024)+' KB')+'</dl>'+
+  info('容量は現在のデータをJSONにした場合の目安です。復元ポイントとアプリ本体は含みません。'))
 }
 function genreList(){
- modal('ジャンル管理',qbox('','ジャンル名・別名')+'<div id="genresList"></div>')
- const show=()=>{
- const term=norm($('#query').value)
- $('#genresList').innerHTML=[...z.values()].filter(v=>norm(v.part.tags+' '+v.part.aliases).includes(term)).map(v=>row('editshelf:'+v.part.id,v.where,'Pencil',v.part.tags||'未設定')).join('')||empty('該当なし')
+ const editable=s.prefs.edit
+ const filters='<div class="zoneFilters"><label>フロア<select id="genreFloor"><option value="">すべて</option>'+
+  sections().reverse().map(f=>'<option value="'+f.n+'">'+f.n+'F</option>').join('')+'</select></label>'+
+  '<label><input id="missingGenre" type="checkbox">未設定のみ</label></div>'
+ modal('ジャンル管理','<div class="zoneSearch">'+qbox('','ジャンル名・別名・棚番号')+filters+
+  '<small id="zoneTally" role="status"></small></div>'+
+  (editable?'':info('閲覧のみです。編集するには設定の「編集ボタンを表示」をオンにしてください。'))+
+  '<div id="genresList"></div>')
+ const query=$('#query'),floor=$('#genreFloor'),missing=$('#missingGenre')
+ const all=[...z.values()].sort((a,b)=>a.s.f-b.s.f||a.s.no-b.s.no)
+ function show(){
+  const term=norm(query.value)
+  const areas=all.filter(a=>!floor.value||a.s.f===+floor.value)
+  const shown=areas.filter(a=>(!missing.checked||!a.part.tags.trim())&&
+   [a.where,a.part.tags,a.part.aliases,'棚'+a.s.no].some(v=>norm(v).includes(term)))
+  $('#zoneTally').textContent=shown.length+' / '+areas.length+' 区画'
+  $('#genresList').innerHTML=shown.map(a=>editable?row('editshelf:'+a.part.id,a.where,'Pencil',a.part.tags||'未設定'):
+   '<div class="menu">'+icon('MapPin',18)+'<span>'+esc(a.where)+'</span><small>'+esc(a.part.tags||'未設定')+'</small></div>').join('')||empty('該当する区画がありません')
+  sheet.scrollTop=0
  }
- $('#query').oninput=show;show()
+ query.oninput=floor.onchange=missing.onchange=show
+ show()
+}
+function help(){
+ const topic=(title,...lines)=>'<details><summary>'+esc(title)+icon('ChevronDown',18)+'</summary>'+lines.map(info).join('')+'</details>'
+ modal('MyMarket の使い方','<div class="helpTopics">'+
+  topic('買い物リストを作る','商品名を入力して候補をタップします。改行で候補が1件ならその商品を、上矢印で入力した名前をそのまま追加します。同じ読みの候補が複数あるときは商品を選んでください。','行をタップすると数量・単位・メモと陳列場所を確認できます。左にスワイプすると削除できます。')+
+  topic('マップで売り場を探す','「ジャンル」で全体を見ると、設定済みの階には大分類が表示されます。拡大すると区画ごとの名前が増えます。名前が見えない区画もタップで確認できます。同じ区画を再度タップすると拡大し、余白で選択を解除します。','一覧から選ぶとそのジャンルに絞って表示します。「次へ」で別の売り場に移動できます。地図から選ぶと周囲の名前も残ります。','「商品を見る」で区画の商品を開きます。別の棚をタップするか、見出しを左右になぞって区画を移動できます。「一覧へ」で最後に選んだ区画に戻ります。')+
+  topic('買い物中の操作','商品名で場所を表示し、同じ商品をタップすると拡大します。二重丸がメインの売り場です。「ほか○か所」でほかの場所も確認できます。地図の数字でリストを絞り込み、「全件表示」で解除します。','チェックで取得済みにし、… から見送りや数量変更ができます。上下矢印で取得済みと見送りを下へ移動できます。パネルの見出しを上下にドラッグして高さを変えられます。','買い物を終了すると取得済みの商品が履歴に残り、見送りと未取得の商品は次回のリストに残ります。')+
+  topic('場所未登録の商品を探す','買い物中に場所未登録の商品を選び、地図の区画をタップするか「ジャンル一覧」から探します。探している商品名の横にある「ここに登録」で、選択中の区画を覚えます。下のパネルを最小化しても登録できます。','登録は任意です。場所を覚えずにチェックすることもできます。')+
+  topic('商品・棚・ジャンルを編集する','商品の詳細から「商品情報を変更」を開くと、名前やよみ、別名、陳列場所を変更できます。','マップの「編集」で区画を選び、ジャンルを入力します。「次へ」で続けて登録できます。「区画・商品の調整」で分割や幅の変更、商品の移動ができます。最後に「完了」で保存します。','編集画面の「ジャンル」で拡大時の名前の表示を切り替えられます。設定の「ジャンル管理」では階ごとに未設定の区画を探せます。')+
+  topic('家族と共有する','リストだけを送るときは「リスト」右上の共有ボタンから商品を選びます。受け取ったファイルは同じメニューの「リストを受信」で読み込み、追加か置換を選びます。','商品や棚の変更は設定の「家族データを書き出す」で共有し、受け取る側で「家族データを統合」を選びます。自動同期は行いません。')+
+  topic('バックアップと復元','端末を替えたりアプリを削除したりする前に「全体を書き出す」を選び、iPhoneの「ファイル」で保存を確認してください。最終書き出しは操作日時です。変更件数は商品や棚の編集などを数えた目安です。','「バックアップから復元」は現在のデータを置き換えます。「復元ポイント」からはデータを取り込む前の状態に戻せます。端末内に最新3件まで保持します。')+
+  topic('オフライン利用と更新','データはこの端末に保存されます。初回の読み込みはオンラインで行ってください。更新通知が表示されたら、入力や買い物を終えてから「最新版に更新」を押してください。')+
+  '</div>'+info('この端末のデータを読み込み済みです。')+btn('reload','再読み込み','RefreshCw','wide'))
 }
 const kinds={family:'家族データ',store:'店舗データ',backup:'全体バックアップ',list:'買い物リスト'}
 const supportsTextFile=type=>type==='family'||type==='list'
@@ -1968,7 +2044,8 @@ function exportFile(type,data){
  const alternate=supportsTextFile(type)?new File([file],filename.replace(/\.json$/,'.txt'),{type:'text/plain'}):null
  const text=type==='list'?'【買い物リスト】'+data.list.length+'品\n'+data.list.map(i=>'・'+i.name+(amount(i)?' '+amount(i):'')+(i.memo?'（'+i.memo+'）':'')).join('\n'):''
  exportRequest={file,alternate,text,type}
- modal(kinds[type]+'を書き出す',info(device()+'　'+Math.ceil(file.size/1024)+' KB')+
+ modal(kinds[type]+'を書き出す',
+ (type==='backup'?info('店舗・商品・セット・リスト・履歴・設定をまとめて書き出します。保存後は「ファイル」で確認してください。'):'')+info(device()+'　'+Math.ceil(file.size/1024)+' KB')+
  (type!=='list'?info('店舗や個人の情報を含みます。共有先と保存先を確認してください。'):'')+
  btn('download','ファイルに保存','Download','wide primary')+
  (navigator.canShare?.({files:[file]})?row('sharefile','JSONファイルを共有','Share'):info('JSONを保存してから共有してください。'))+
@@ -2131,6 +2208,7 @@ function render(){
  tab==='history'?'<div class="page">'+backTitle('購入履歴')+qbox(historyQuery,'商品名・日付で検索')+'<div class="scroll" id="results">'+historyResults()+'</div></div>':mapPage()
  root.innerHTML=page+(active()||picker||editor?'':'<nav>'+tabs.map(([k,t,ic])=>btn('tab:'+k,t,ic,'navbtn '+(tab===k||tab==='history'&&k==='list'?'on':''))).join('')+'</nav>')
  if(tab==='locations')mountLocations(catalogMap.p,root,catalogMap.start)
+ if(tab==='settings')showOfflineState()
  if(tab==='list')bindList()
  if(tab==='products')bindCatalog()
  if(tab==='history')$('#query').oninput=e=>{historyQuery=e.target.value;$('#results').innerHTML=historyResults()}
@@ -2252,7 +2330,10 @@ function act(action){
  case 'out':map.adjust(.625);break
  case 'full':map.adjust(0);break
  case 'compass':compass();break
- case 'togglelabels':if(editor){editor.tags=!editor.tags;map.setPins({tags:editor.tags});$('[data-act=togglelabels]').setAttribute('aria-pressed',editor.tags);break}if(active()){shopMode(!b.genre);break} s.prefs.tags=!s.prefs.tags;refresh();toast(s.prefs.tags?'編集時に拡大するとジャンルを表示':'編集時のジャンルを非表示');break
+ case 'togglelabels':
+  if(editor){editor.tags=!editor.tags;map.setPins({tags:editor.tags});$('[data-act=togglelabels]').setAttribute('aria-pressed',editor.tags)}
+  else if(active())shopMode(!b.genre)
+  break
  case 'editmap':startEditor();break
  case 'endedit':finishEditor(true);break
  case 'cancelEdit':finishEditor(false);break
@@ -2263,12 +2344,12 @@ function act(action){
  case 'nextGenre':nextGenre();break
  case 'shelfTools':editShelf(z.get(editor.id).s,editor.id);break
  case 'continuous':editProduct({loc:id},null,true);break
- case 'editshelf':startEditor(id);break
- case 'toggleedit':s.prefs.edit=!s.prefs.edit;refresh();break
+ case 'editshelf':if(s.prefs.edit)startEditor(id);break
+ case 'toggleedit':switchSetting('edit',k);break
  case 'genres':genreList();break
- case 'notify':s.prefs.notify=!s.prefs.notify;refresh();break
- case 'device':modal('端末の表示名',input('共有時に表示する名前','device',s.prefs.device)+submit('保存'),f=>{s.prefs.device=f.device.trim();refresh()});break
- case 'import':requestFile(id);break
+ case 'notify':switchSetting('notify',k);break
+ case 'device':modal('この端末の名前',input('共有時に表示する名前','device',s.prefs.device)+submit('保存'),f=>{s.prefs.device=f.device.trim();refresh()});break
+ case 'import':if(sheet.open)close();requestFile(id);break
  case 'listmenu':listMenu();break
  case 'sendlist':chooseList();break
  case 'export':exportFile(id);break
@@ -2277,10 +2358,12 @@ function act(action){
  exportFile('family',{shop,shelves,products,sets,...(f.list?{list}:{})})
  });break
  case 'copy':case 'download':case 'sharefile':case 'sharetext':case 'sharetxt':case 'downloadtxt':send(k);break
- case 'points':modal('復元ポイント',points.length?points.map((pt,l)=>row('point:'+l,pt.label,'History',date(pt.date))).join(''):info('読み込み前の状態を最新3回分保存します。'));break
+ case 'points':modal('復元ポイント',info('データを取り込む直前の状態を、この端末に最大3件まで保存します。')+(points.length?points.map((pt,l)=>row('point:'+l,pt.label,'History',date(pt.date))).join(''):info('まだ復元ポイントはありません。')));break
  case 'point':reviewFile(validate(pack('backup',points[id].state),'backup'));break
  case 'erasehistory':confirmAction('購入履歴をすべて削除','よく買う商品の集計も消えます。商品と買い物リストは残ります。','すべて削除',()=>{s.history=[];refresh(1)});break
- case 'help':modal('MyMarket の使い方',info('店舗ファイルを読み込み、マップの棚をタップして商品を登録します。場所が不明なものもリストに追加できます。')+info('大分類がある階では、マップの「ジャンル」で全体を見ると売り場名が、拡大すると区画のジャンルが表示されます。一覧を検索し、名前をタップすると売り場が分かります。「次へ」で同じジャンルの別の売り場に移動できます。「商品を見る」で選んだ区画の商品を開き、「一覧へ」で戻ります。地図の棚を直接タップしても商品を開けます。棚を選び、見出しを左右になぞると隣の区画へ移動します。商品名で編集、＋でリストに追加。「編集」で区画を選ぶと、ジャンルを入力し「次へ」で続けて登録できます。「区画・商品の調整」で分割や移動を行い、最後に「完了」でまとめて保存します。')+info('同じ読みの候補が出たら選んで追加。上矢印なら入力したまま追加します。買い物中は「ほか○か所」で売り場を順に移動します。二重丸がメインの売り場です。')+info('リストの行をタップすると数量やメモを編集し、陳列場所を確認できます。左にスワイプして「削除」を押すとリストから外せます。')+info('「商品情報を変更」から陳列場所を編集できます。追加先を選び「ここに追加」、登録済みの丸をタップするとメインの変更や解除ができます。「完了」で商品に戻り、保存すると反映されます。')+info('買い物中は商品名で棚を表示し、再タップで拡大。数字をタップするとその場所の未取得商品に絞り込み、同じ数字を再タップすると拡大します。「全件表示」で戻ります。チェックで取得済み、… から見送りや数量変更ができます。')+info('見出しを上下にドラッグするとリストの高さが変わります。上下矢印で取得済みと見送りを下へ移動できます。場所未登録の商品はジャンル表示に切り替わります。区画をタップするとジャンル名を表示し、同じ区画をもう一度タップすると拡大します。')+info('買い物中は「ジャンル一覧」で全階のジャンル名・別名を検索できます。名前をタップすると売り場を表示し、同名の売り場は「次へ」で順に確認できます。「買い物リスト」でリストに戻り、場所を登録済みの商品をタップすると数字の表示に戻ります。')+info('場所未登録の商品名をタップして区画を選ぶと、ジャンル名の下に登録ボタンが表示されます。売り場を覚えておきたいときだけ押してください。登録せずに商品のチェックもできます。地図の余白をタップすると区画選択を解除します。')+info('家族へはリストの共有ボタンから送信。復旧用の全体バックアップは別に保管してください。')+info('起動状態　'+(navigator.serviceWorker?.controller?'オフライン対応中':'初回準備中または未対応')+' ／ 端末内データ読込済み')+btn('reload','再読み込み','RefreshCw','wide'));break
+ case 'help':help();break
+ case 'storeMenu':storeMenu();break
+ case 'dataInfo':dataInfo();break
  case 'reload':location.reload();break
  case 'checkupdate':checkUpdate();break
  case 'update':confirmAction('最新版に更新','リストを保存してからアプリを再読み込みします。','再読み込みして更新',applyUpdate);break
@@ -2438,6 +2521,7 @@ async function init(){
  window.addEventListener('pagehide',()=>persist())
  if(!('serviceWorker' in navigator))return
  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+  showOfflineState()
   if(requestedUpdate)location.reload()
   else if(waiting){waiting=null;$('.update')?.remove();toast('更新されました。入力を終えてから再読み込みしてください')}
  })

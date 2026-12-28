@@ -600,3 +600,65 @@ body:has(.tripTitle) #toast{top:calc(var(--top) + 127px)}
  .catalogSearch{padding-left:12px;gap:0}
  .catalogSearch input::placeholder{font-size:14px}
 }
+
+/* Settings keeps the same header, tab bar and touch sizes as the catalog. */
+.settings .scroll{background:#f3f6f5;padding:16px 15px 28px}
+.storeHeading{display:flex;align-items:center;gap:13px;padding:4px 5px 2px;font-size:18px;font-weight:700;line-height:1.45;overflow-wrap:anywhere}
+.storeHeading svg{color:var(--teal);flex:none}
+.storeHeading small{margin-top:3px;font-size:14px}
+.prefGroup{margin-top:21px}
+.prefGroup:first-child{margin-top:0}
+.prefGroup h3{margin:0 0 7px 10px;font-size:14px;font-weight:600;color:#506866}
+.prefRows{background:white;border-radius:15px;overflow:hidden}
+.prefRows .menu{gap:11px;min-height:52px;padding:10px 14px;color:#162f30;font-weight:450;border-bottom:0;position:relative;overflow-wrap:anywhere}
+.prefRows .menu:active{background:#eaf3f0}
+.prefRows .menu:not(:last-child)::after,.backupSummary::after{content:"";height:1px;background:var(--line);position:absolute;bottom:0;right:0;left:46px}
+.prefRows .menu>svg{width:20px;height:20px;flex:none}
+.prefRows .menu svg:last-child{width:16px;height:16px;color:#879995}
+.prefRows .menu small{max-width:43%;font-size:14px}
+.prefRows [data-act=erasehistory],.prefRows [data-act=erasehistory] svg:first-child{color:#b43d32}
+.prefRows .menu:focus-visible{outline-offset:-4px;border-radius:12px}
+.touchPrefs .prefRows .menu:focus-visible{outline:none}
+.prefRows [data-act=device] span{flex:none}
+.prefRows [data-act=device] small{flex:1;min-width:0;max-width:none;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.prefSwitch i{border-radius:18px;flex:none;width:47px;height:28px;position:relative;background:#ccd5d4}
+.prefSwitch i::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:white;box-shadow:0 1px 3px #19383233}
+.prefSwitch[aria-checked=true] i{background:var(--teal)}
+.prefSwitch[aria-checked=true] i::after{transform:translateX(19px)}
+@media(prefers-reduced-motion:no-preference){
+ .prefSwitch i{transition:background .14s}
+ .prefSwitch i::after{transition:transform .14s}
+}
+.prefGroup .hint{margin:6px 10px 0;font-size:13px;line-height:1.55}
+.prefGroup .hint+.hint{margin-top:1px}
+.backupSummary{position:relative;padding:13px 15px;font-size:14px;color:var(--muted);line-height:1.6;display:grid;gap:5px}
+.backupSummary::after{left:15px}
+.backupSummary div,.dataTotals div{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;column-gap:8px}
+.backupSummary span,.dataTotals dd{color:#162f30;margin:0 0 0 auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dataTotals{margin:0;color:var(--muted)}
+.dataTotals div{padding:13px 0;border-bottom:1px solid var(--line)}
+.localStatus{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.localStatus span:not(:empty)::before{content:"·";margin-right:6px}
+.helpTopics details{border-bottom:1px solid var(--line)}
+.helpTopics summary{display:flex;list-style:none;align-items:center;justify-content:space-between;padding:12px 0;min-height:51px;gap:8px;font-size:16px;font-weight:550}
+.helpTopics summary::-webkit-details-marker{display:none}
+.helpTopics summary svg{color:var(--teal);flex:none}
+.helpTopics details[open] summary{color:var(--teal)}
+.helpTopics details[open] summary svg{transform:rotate(180deg)}
+.helpTopics .hint{font-size:15px;margin:1px 0 14px;color:#354f4d;line-height:1.7}
+.zoneSearch{position:sticky;top:56px;background:white;padding:1px 0 8px;z-index:1}
+.zoneSearch .search{margin:0 0 5px}
+.zoneFilters,.zoneFilters label{display:flex;align-items:center;gap:8px;font-size:14px;min-height:44px;white-space:nowrap}
+.zoneFilters{justify-content:space-between;flex-wrap:wrap;gap:0}
+.zoneFilters select{min-height:38px;padding:6px 8px;width:auto}
+.zoneFilters input[type=checkbox]{margin:0}
+#zoneTally{margin-top:4px;font-size:13px}
+#genresList .menu{overflow-wrap:anywhere}
+@media(max-width:360px){
+ .settings .scroll{padding-inline:10px}
+ .prefRows .menu{padding-inline:11px;gap:8px;font-size:15px}
+ .prefRows .menu small{font-size:13px}
+ .prefRows .menu:not(:last-child)::after{left:39px}
+ .prefGroup .hint{margin-inline:6px}
+ .backupSummary{font-size:13px;padding-inline:12px}
+}
