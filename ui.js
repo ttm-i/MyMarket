@@ -17,7 +17,10 @@ export function modal(title,content,fn,focus,header){
  sheet.setAttribute('aria-label',title)
  sheet.innerHTML='<form><header>'+(header||'<h2>'+esc(title)+'</h2>'+square('close','閉じる','X'))+'</header><div class="body">'+content+'</div></form>'
  sheet.querySelector('form').onsubmit=ev=>{ev.preventDefault();if(fn)fn(Object.fromEntries(new FormData(ev.target)))}
- const target=focus&&sheet.querySelector(focus)
+ // Keep passive sheets off buttons and text inputs until the user acts.
+ // Titles take initial focus without adding a stop to keyboard navigation.
+ const target=sheet.querySelector(focus||'header h2')
+ if(target?.matches('header h2'))target.tabIndex=-1
  if(target)target.setAttribute('autofocus','')
  if(!sheet.open)sheet.showModal()
  sheet.scrollTop=0

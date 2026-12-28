@@ -3,7 +3,7 @@ import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {shapes,diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.13.0'
+const VERSION='0.13.1'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -659,7 +659,7 @@ function productForm(focusName=false,focusReading=false){
   btn('reuse:'+duplicate.id,'登録済みの商品を使う',null,'wide primary'))+btn('resume','入力に戻る',null,'wide')+
  (norm(duplicate.name)!==norm(p.name)?btn('forceproduct','別の商品として登録',null,'wide'):''))
  commitProduct()
- },fixedName?'#editProductName':focusName?'[name=name]':batch&&focusReading?'[name=ruby]':'[data-act="pick"]',header)
+ },fixedName?'#editProductName':focusName?'[name=name]':batch&&focusReading?'[name=ruby]':null,header)
  mountLocations(p)
  if(fixedName)return
  const el=sheet.querySelector('[name=name]')
