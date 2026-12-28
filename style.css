@@ -175,7 +175,7 @@ progress::-webkit-progress-value{background:var(--teal)}
  .genreBubble:has(button) .genreReadout{max-width:48%;flex-shrink:0}
  .genreBubble button{font-size:14px;padding:4px 9px;flex:1 1 auto;min-width:0;min-height:40px}
 }
-#adjustTitle:focus,#detailTitle:focus,#editProductName:focus{outline:none}
+#filterTitle:focus,#adjustTitle:focus,#detailTitle:focus,#editProductName:focus{outline:none}
 .prepDetail header button:focus-visible{border-radius:9px;outline-offset:1px}
 @media(prefers-reduced-motion:reduce){.panel{transition:none}}
 
@@ -566,4 +566,31 @@ body:has(.tripTitle) #toast{top:calc(var(--top) + 127px)}
 @media(max-width:360px){
  .genreRow:has(.guideProducts){gap:4px}
  .genreRow .guideProducts{padding-inline:7px;font-size:13px}
+}
+
+/* Product directory */
+.catalogSearch{display:flex;align-items:center;gap:6px;padding:12px 10px 10px 18px}
+.catalogSearch .search{flex:1;min-width:0;margin:0}
+.catalogSearch .square[aria-pressed=true]{background:var(--pale)}
+.catalog #results{padding:0 12px 18px 20px}
+.catalog #results h3{margin:12px 0 0;color:var(--teal);font-weight:650}
+.catalog #results h3:first-child{margin-top:4px}
+.catalog .option{gap:2px;padding:4px 0}
+.catalog .option button.grow{font-size:17px;color:#162f30;line-height:1.45}
+.catalog .option .square svg{width:21px;height:21px}
+.catalog [data-act^="show:"]{color:var(--muted)}
+.catalog .square:disabled{opacity:1;background:var(--pale);width:34px;height:34px;min-height:34px;margin:5px}
+.catalog .line{overflow-wrap:anywhere}
+#activeFilter:empty{display:none}
+#activeFilter button{margin:0 18px;padding:0 12px;font-size:14px;background:var(--pale);border-radius:12px;min-height:38px}
+.filterOption[aria-pressed=true] :is(.grow,svg){color:var(--teal);font-weight:650}
+.filterOption[aria-pressed=false]{padding-right:31px}
+.reviewLocation{display:flex;align-items:center;line-height:1.5;font-size:14px;overflow-wrap:anywhere;min-height:48px}
+.readingAction{padding-inline:5px;white-space:nowrap}
+.keyboard main:has(.catalog #query:focus) nav{display:none}
+@media(max-width:360px){
+ header:has(.readingAction) h2{font-size:16px}
+ .readingAction{font-size:14px}
+ .catalogSearch{padding-left:12px;gap:0}
+ .catalogSearch input::placeholder{font-size:14px}
 }

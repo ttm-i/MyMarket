@@ -1,9 +1,9 @@
-import {registerSection,genreIndex,exactMatches,duplicateOf,places,withPlaces,sectionOrder,sectionWidths,splitSection,sectionPair,resizePair,joinSections,uid,initial,clone,norm,terms,match,live,item,same,finish,update,split,revision,zones,apply,plan,inspectList,pack,validate} from './core.js'
+import {productFilters,catalogEntries,readingOf,registerSection,genreIndex,exactMatches,duplicateOf,places,withPlaces,sectionOrder,sectionWidths,splitSection,sectionPair,resizePair,joinSections,uid,initial,clone,norm,terms,match,live,item,same,finish,update,revision,zones,apply,plan,inspectList,pack,validate} from './core.js'
 import {load,save,points,deviceID} from './storage.js'
 import {$,esc,icon,input,btn,square,row,submit,empty,info,modal,close,sheet,toast,date,confirmAction} from './ui.js'
 import {shapes,diagram,renderMap,enableRotation,stopRotation} from './map.js'
 
-const VERSION='0.12.0'
+const VERSION='0.13.0'
 
 // iOS 27 PWA scroll edge workaround. Keep the strip outside the re-rendered app.
 if (/\biPhone\b/i.test(navigator.userAgent) &&
@@ -15,7 +15,7 @@ if (/\biPhone\b/i.test(navigator.userAgent) &&
 }
 
 const root=$('#app'),file=$('#file'),tabs=[['list','リスト','ShoppingBasket'],['map','マップ','Map'],['products','商品','Boxes'],['settings','設定','Settings']]
-let s,z,tab='list',map,viewMode='genre',productQuery='',waiting,importType,compact=new Set(),expanded=new Set()
+let s,z,tab='list',map,productQuery='',waiting,importType,compact=new Set(),expanded=new Set()
 let picker=null,editor=false,setDraft,exportRequest,lastRemoved,ime='',historyQuery='',mapHint=null
 const idIn=(rows,id)=>rows.find(x=>x.id===id)
 const product=id=>idIn(live(s.products),id)
@@ -178,7 +178,7 @@ function addName(name,pid){
  name=name.trim();if(!name)return toast('商品名を入力してください')
  const i=item(name,product(pid)||match(s.products,name))
  if(!add(i))return
- if(!browsing())s.draft=''
+ if(tab==='list')s.draft=''
  refresh(1)
  if(tab==='list')showAdded(i)
  toast(i.name+'を追加しました')
@@ -187,13 +187,11 @@ const shelfName=k=>{
  const spot=z.get(k)
  return spot?spot.s.f+'F　棚'+String(spot.s.no).padStart(2,'0'):'場所未登録'
 }
-function resultRows(rows,mode,here='',shelf=''){
+function resultRows(rows,mode){
  return rows.map(p=>{
-  const spot=shelf?places(p).find(k=>shelfName(k)===shelf):here
-  const added=(mode==='set'?setDraft.items:s.list).some(i=>i.pid===p.id||norm(i.name)===norm(p.name))
-  return '<div class="option"><button class="grow" data-act="'+(mode==='catalog'?'product:':mode==='set'?'setadd:':'put:')+p.id+'">'+
-   details(p.name,mode!=='catalog'&&!here?(p.loc?'':'場所未登録'):p.lost?'位置の再確認　旧 '+p.lost:spot&&p.loc!==spot?z.get(spot).where+'　サブ':locationText(p))+(mode==='catalog'?'':added?'<small>追加済み</small>':icon('Plus'))+'</button>'+
-   (mode==='catalog'?square('show:'+p.id+(spot?':'+spot:''),p.name+'の場所',p.loc?'MapPin':'MapPinOff')+square('put:'+p.id,p.name+'をリストに追加',added?'Check':'Plus'):'')+'</div>'
+  const added=(mode==='set'?setDraft.items:s.list).some(i=>same(i,{pid:p.id,name:p.name}))
+  return '<div class="option"><button class="grow" data-act="'+(mode==='set'?'setadd:':'put:')+p.id+'">'+
+   details(p.name,p.loc?'':'場所未登録')+(added?'<small>追加済み</small>':icon('Plus'))+'</button></div>'
  }).join('')
 }
 function search(q){
@@ -567,19 +565,49 @@ function complete(){
  shelfFilter=null;finish(s);tab='list';refresh(1);toast('買い物を終了しました')
  })
 }
+let productFilter='all',catalogScroll=0,readingQueue=[],advanceReading=false
 function catalog(){
- return '<div class="page">'+tabTitle('商品',square('newproduct','商品を登録','Plus'))+qbox(productQuery)+
- '<div class="segments">'+[['genre','ジャンル'],['kana','あいうえお'],['floor','棚別']].map(([k,t])=>btn('sortby:'+k,t,null,k===viewMode?'chosen':'')).join('')+'</div><div class="scroll" id="results">'+catalogResults()+'</div></div>'
+ const filter=btn('filters','絞り込み','SlidersHorizontal','square','aria-pressed="'+(productFilter!=='all')+'"')
+ return '<div class="page catalog">'+tabTitle('商品',square('newproduct','商品を登録','Plus'))+
+  '<div class="catalogSearch">'+qbox(productQuery)+filter+'</div><div id="activeFilter"></div>'+
+  '<div class="scroll" id="results"></div></div>'
+}
+function showFilters(){
+ const rows=live(s.products)
+ const options=Object.entries(productFilters).map(([key,[label,matches]])=>{
+  const count=rows.filter(matches).length
+  return '<button type="button" class="menu filterOption" data-act="filter:'+key+'" aria-pressed="'+(productFilter===key)+'">'+
+   '<span class="grow">'+label+'</span><small>'+count+'品</small>'+(productFilter===key?icon('Check'):'')+'</button>'
+ }).join('')
+ modal('商品の絞り込み',options,null,'#filterTitle','<h2 id="filterTitle" tabindex="-1">商品の絞り込み</h2>'+square('close','閉じる','X'))
 }
 function catalogResults(){
- const dict=new Map()
- for(const p of search(productQuery)){
-  const a=z.get(p.loc),kana=norm(p.ruby||p.name)
-  const names=viewMode==='genre'?split(a?.part.tags||''):viewMode==='floor'?[...new Set((places(p).length?places(p):['']).map(shelfName))]:[/^[ぁ-ゖ]+$/.test(kana)?'あかさたなはまやらわ'[[...'かさたなはまやらわゟ'].findIndex(t=>kana[0]<t)]+'行':'よみ未設定']
-  for(const n of names.length?names:['ジャンル未設定'])dict.set(n,[...(dict.get(n)||[]),p])
+ const rows=catalogEntries(s.products,productQuery,productFilter),query=productQuery.trim()
+ const filtered=productFilter!=='all'
+ $('#activeFilter').innerHTML=filtered?'<button type="button" data-act="filter:all" aria-label="絞り込みを解除">'+
+  productFilters[productFilter][0]+'　'+rows.length+'品'+icon('X',16)+'</button>':''
+ const ids=new Set(s.list.map(i=>i.pid)),names=new Set(s.list.map(i=>norm(i.name)))
+ let last='',html=''
+ for(const {p,section} of rows){
+  if(!query&&section!==last){html+='<h3>'+section+'</h3>';last=section}
+  const added=ids.has(p.id)||names.has(norm(p.name))
+  html+='<div class="option">'+btn('product:'+p.id,p.name,null,'grow')+
+   square('show:'+p.id,p.name+(p.loc?'の場所':'の場所を登録'),p.loc?'MapPin':'MapPinOff')+
+   btn('put:'+p.id,p.name+(added?'は追加済み':'をリストに追加'),added?'Check':'Plus','square',added?'disabled':'')+'</div>'
  }
- return [...dict.keys()].sort((a,b)=>a.localeCompare(b,'ja')).map(n=>group(n,resultRows(dict.get(n).sort((a,b)=>norm(a.ruby||a.name).localeCompare(norm(b.ruby||b.name),'ja')),'catalog','',viewMode==='floor'?n:''))).join('')||
- empty(productQuery?'一致する商品はありません':'商品を登録すると、売り場から探せます','Boxes')+btn('newproduct','商品を登録','Plus','wide line')
+ if(!html){
+  html=empty(query?'一致する商品はありません':filtered?'該当する商品はありません':'商品はまだありません','Boxes')
+  if(!filtered)html+=btn('newproduct',query?'「'+query+'」を商品として登録':'商品を登録','Plus','wide line')
+ }
+ const results=$('#results')
+ results.innerHTML=html
+ results.scrollTop=catalogScroll
+}
+function bindCatalog(){
+ catalogResults()
+ $('#query').oninput=e=>{
+  productQuery=e.target.value;catalogScroll=0;catalogResults()
+ }
 }
 
 let detailReturn
@@ -591,27 +619,37 @@ function cyclePlaces(i){
   shelfFilter?.locations.find(k=>ids.includes(k))||ids[0]
  locate(i,nextSpot(ids,origin))
 }
-function editProduct(p={},source=null,again=false){
+function editProduct(p={},source=null,again=false,queue=[]){
+ readingQueue=queue;advanceReading=false
  productDraft={id:uid(),name:'',ruby:'',aka:'',unit:'',loc:'',...p}
- returnItem=source;continuous=again;batchZone=again?p.loc:'';productForm(!product(p.id)&&!productDraft.name)
+ returnItem=source;continuous=again;batchZone=again?p.loc:'';productForm(!product(p.id)&&!productDraft.name,!!queue.length)
 }
 function readProduct(){
  const f=new FormData(sheet.querySelector('form'))
+ if(f.has('reviewed'))productDraft.lost=''
  for(const key of ['name','ruby','aka','unit'])productDraft[key]=String(f.get(key)).trim()
 }
-function productForm(focusName=false){
+function productForm(focusName=false,focusReading=false){
  const p=productDraft,existing=product(p.id)
  const fixedName=detailReturn&&existing
+ const batch=readingQueue[0]===p.id
+ const next=batch&&readingQueue.length>1
+ const header=batch?'<h2>商品を編集</h2>'+
+  btn(next?'nextReading':'saveReading',next?'保存して次へ':'保存',null,'readingAction')+square('close','閉じる','X'):null
+ const review=p.lost?'<label class="reviewLocation"><input name="reviewed" type="checkbox">以前の場所を確認済みにする<br>旧 '+esc(p.lost)+'</label>':''
  ime=''
  modal(existing?'商品を編集':continuous?'連続登録':'商品を登録',
  (continuous?info('同じ区画に続けて登録します。'):'')+
  (fixedName?'<h2 class="productTitle" id="editProductName" tabindex="-1">'+esc(p.name)+'</h2><input type="hidden" name="name" value="'+esc(p.name)+'">':
   input('商品名','name',p.name,'required maxlength="100"')+'<div id="match"></div>')+
  input('よみ（任意）','ruby',p.ruby)+'<div id="ime"></div>'+input('別名（任意）','aka',p.aka,'placeholder="複数の場合は「、」で区切る"')+
- input('単位（任意）','unit',p.unit)+locationFields(p,true)+submit(continuous?'登録して次へ':detailReturn?'商品を保存して詳細に戻る':'保存')+
+ input('単位（任意）','unit',p.unit)+review+locationFields(p,true)+submit(continuous?'登録して次へ':detailReturn?'商品を保存して詳細に戻る':'保存')+
  (existing&&!detailReturn?btn('delproduct:'+p.id,'商品を削除','Trash2','wide danger'):''),
  ()=>{
  readProduct()
+ if(advanceReading&&!readingOf(p)){
+  advanceReading=false;toast('よみを入力してください');sheet.querySelector('[name=ruby]').focus();return
+ }
  if(!p.name)return toast('商品名を入力してください')
  const duplicate=duplicateOf(s.products,p)
  if(duplicate)return modal('登録済みの名前です',info(duplicate.name+'　'+locationText(duplicate))+
@@ -621,7 +659,7 @@ function productForm(focusName=false){
   btn('reuse:'+duplicate.id,'登録済みの商品を使う',null,'wide primary'))+btn('resume','入力に戻る',null,'wide')+
  (norm(duplicate.name)!==norm(p.name)?btn('forceproduct','別の商品として登録',null,'wide'):''))
  commitProduct()
- },fixedName?'#editProductName':focusName?'[name=name]':'[data-act="pick"]')
+ },fixedName?'#editProductName':focusName?'[name=name]':batch&&focusReading?'[name=ruby]':'[data-act="pick"]',header)
  mountLocations(p)
  if(fixedName)return
  const el=sheet.querySelector('[name=name]')
@@ -636,11 +674,21 @@ function productForm(focusName=false){
 function commitProduct(){
  const p=productDraft
  if(returnItem&&s.list.includes(returnItem)&&s.list.some(i=>i!==returnItem&&same(i,{pid:p.id,name:p.name})))return toast('リストに同じ商品があります')
- p.lost='';update(s.products,p)
+ update(s.products,p)
  for(const i of [...s.list,...s.sets.flatMap(a=>a.items)]){
   if(i.pid===p.id||i===returnItem||(!i.pid&&norm(i.name)===norm(p.name))){i.pid=p.id;i.name=p.name}
  }
  if(returnItem)returnItem.pid=p.id
+ if(advanceReading&&readingQueue[0]===p.id){
+  const pending=new Set(live(s.products).filter(p=>!readingOf(p)).map(p=>p.id))
+  const remaining=readingQueue.slice(1).filter(id=>pending.has(id))
+  if(remaining.length){
+   persist(1)
+   catalogResults()
+   editProduct(product(remaining[0]),null,false,remaining)
+   return
+  }
+ }
  refresh(1)
  if(detailReturn){
   if(detailReturn.draft.unit===returnItem.unit)detailReturn.draft.unit=p.unit
@@ -683,6 +731,7 @@ function endPicker(apply){
  const {back,ids,scroll}=picker
  if(apply){
   productDraft=withPlaces(productDraft,ids)
+  if(ids.length&&productDraft.lost)productDraft.lost=''
   if(continuous)batchZone=productDraft.loc
  }
  tab=back;picker=null;render();productForm()
@@ -2076,10 +2125,8 @@ function render(){
  root.innerHTML=page+(active()||picker||editor?'':'<nav>'+tabs.map(([k,t,ic])=>btn('tab:'+k,t,ic,'navbtn '+(tab===k||tab==='history'&&k==='list'?'on':''))).join('')+'</nav>')
  if(tab==='locations')mountLocations(catalogMap.p,root,catalogMap.start)
  if(tab==='list')bindList()
- if(tab==='products'||tab==='history')$('#query').oninput=e=>{
- if(tab==='products'){productQuery=e.target.value;$('#results').innerHTML=catalogResults()}
- else{historyQuery=e.target.value;$('#results').innerHTML=historyResults()}
- }
+ if(tab==='products')bindCatalog()
+ if(tab==='history')$('#query').oninput=e=>{historyQuery=e.target.value;$('#results').innerHTML=historyResults()}
  if(tab==='map'||active())bindMap()
  if($('#mainScroll'))$('#mainScroll').scrollTop=scroll
  showUpdate()
@@ -2087,10 +2134,11 @@ function render(){
 function act(action){
  const [k,id,j]=action.split(':')
  if(picker)return pickerAction(k,id)
+ if(tab==='products')catalogScroll=$('#results').scrollTop
  if(editor?.saving)return
  const i=getItem(id),p=product(id),a=z.get(id),b=session()
  switch(k){
- case 'tab':tab=id;editor=false;picker=null;productQuery='';historyQuery='';refresh();if($('#mainScroll'))$('#mainScroll').scrollTop=0;break
+ case 'tab':tab=id;editor=false;picker=null;productQuery='';catalogScroll=0;productFilter='all';historyQuery='';refresh();if($('#mainScroll'))$('#mainScroll').scrollTop=0;break
  case 'close':if(detailReturn&&!picker)resumeDetail();else close();break
  case 'history':history();break
  case 'start':start();break
@@ -2134,17 +2182,34 @@ function act(action){
  case 'clearzone':inspectZone([]);break
  case 'neighbour':stepZone(id);break
  case 'onezone':inspectZone([id]);break
- case 'sortby':viewMode=id;render();break
- case 'newproduct':editProduct({name:productQuery});break
- case 'product':editProduct(p);break
+ case 'filters':showFilters();break
+ case 'filter':productFilter=id;catalogScroll=0;close();render();break
+ case 'saveReading':
+ case 'nextReading':{
+  const form=sheet.querySelector('form')
+  if(form.reportValidity()){advanceReading=k==='nextReading';form.requestSubmit()}
+  break
+ }
+ case 'newproduct':editProduct({name:productQuery.trim()});break
+ case 'product':{
+  const queue=tab==='products'&&productFilter==='reading'?
+   catalogEntries(s.products,productQuery,productFilter).map(r=>r.p.id):[]
+  // Start at the selected row, then wrap once so no unread entry is skipped.
+  const n=queue.indexOf(p.id)
+  editProduct(p,null,false,n<0?[]:queue.slice(n).concat(queue.slice(0,n)))
+  break
+ }
  case 'show':if(p.loc){
-  catalogMap={p,start:j||p.loc,scroll:$('#results').scrollTop}
+  catalogMap={p,start:p.loc}
   tab='locations';render()
- }else editProduct(p);break
- case 'returncatalog':tab='products';render();$('#results').scrollTop=catalogMap.scroll;catalogMap=null;break
+ }else{
+  editProduct(p)
+  if(s.shop)beginPicker()
+ }break
+ case 'returncatalog':tab='products';render();catalogMap=null;break
  case 'places':cyclePlaces(i);break
  case 'pick':beginPicker();break
- case 'resume':productForm();break
+ case 'resume':advanceReading=false;productForm();break
  case 'attach':productDraft=withPlaces(p,[...places(p),productDraft.loc]);commitProduct();break
  case 'reuse':{
   const k=productDraft.loc

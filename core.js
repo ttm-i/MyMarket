@@ -5,6 +5,42 @@ export const norm=v=>String(v??'').normalize('NFKC').toLowerCase().replace(/\s/g
 export const split=v=>v.split(/[,、\n]/).map(s=>s.trim()).filter(Boolean)
 export const terms=p=>[p.name,p.ruby,...split(p.aka||'')].filter(Boolean).map(norm)
 export const live=rows=>rows.filter(p=>!p.deleted)
+// Catalog sections follow the kana syllabary, including voiced and small kana.
+// A supplied reading may contain digits or punctuation. It is still set.
+const syllables=['ぁあぃいぅうぇえぉおゔ','かがきぎくぐけげこごゕゖ','さざしじすずせぜそぞ',
+ 'ただちぢっつづてでとど','なにぬねの','はばぱひびぴふぶぷへべぺほぼぽ','まみむめも',
+ 'ゃやゅゆょよ','らりるれろ','ゎわゐゑをん']
+const kanaIndex=new Map(syllables.flatMap((chars,i)=>[...chars].map(c=>[c,i])))
+const kanaOrder=new Intl.Collator('ja',{numeric:true})
+export function readingOf(p){
+ const name=norm(p.name)
+ return norm(p.ruby)||(/^[ぁ-ゖ][ぁ-ゖー]*$/.test(name)?name:'')
+}
+export const productFilters={
+ all:['すべて',()=>true],
+ reading:['よみ未設定',p=>!readingOf(p)],
+ missing:['場所未登録',p=>!p.loc],
+ review:['場所の再確認',p=>!!p.lost],
+ multi:['複数陳列',p=>places(p).length>1]
+}
+export function catalogEntries(products,query,filter){
+ const q=norm(query),matches=productFilters[filter][1],rows=[]
+ for(const p of live(products)){
+  if(!matches(p))continue
+  let rank=0
+  if(q){
+   const keys=terms(p)
+   if(!keys.some(k=>k.includes(q)))continue
+   rank=keys[0]===q?0:keys.includes(q)?1:keys.some(k=>k.startsWith(q))?2:3
+  }
+  const reading=readingOf(p),index=reading?(kanaIndex.get(reading[0])??10):11
+  const section=index===11?'よみ未設定':index===10?'その他':'あかさたなはまやらわ'[index]+'行'
+  rows.push({p,rank,reading,index,section})
+ }
+ return rows.sort((a,b)=>a.rank-b.rank||a.index-b.index||
+  kanaOrder.compare(a.reading,b.reading)||kanaOrder.compare(a.p.name,b.p.name))
+}
+
 export function exactMatches(rows,q){
  const n=norm(q),matches=live(rows).filter(p=>terms(p).includes(n))
  const named=matches.filter(p=>norm(p.name)===n)
